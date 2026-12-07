@@ -19,9 +19,13 @@ import org.json.JSONObject;
 
 final class DraftStore extends SQLiteOpenHelper {
     private static final String ALIAS="drafts_v1";
-    DraftStore(Context c){super(c,"drafts.db",null,1);}
-    public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE drafts (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");}
-    public void onUpgrade(SQLiteDatabase db,int a,int b){throw new IllegalStateException("Migration required");}
+    DraftStore(Context c){super(c,"drafts.db",null,2);}
+    public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE drafts (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");createHistory(db);}
+    private void createHistory(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE draft_history (version_id INTEGER PRIMARY KEY AUTOINCREMENT, draft_id TEXT NOT NULL, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");
+        db.execSQL("CREATE INDEX history_draft_idx ON draft_history(draft_id,version_id)");
+    }
+    public void onUpgrade(SQLiteDatabase db,int a,int b){if(a==1&&b==2){createHistory(db);return;}throw new IllegalStateException("Migration required");}
     private SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(ALIAS)) return (SecretKey)ks.getKey(ALIAS,null);
@@ -35,7 +39,15 @@ final class DraftStore extends SQLiteOpenHelper {
         cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
         ContentValues v=new ContentValues();v.put("id",id);v.put("updated",System.currentTimeMillis());v.put("iv",cipher.getIV());
         v.put("ciphertext",cipher.doFinal(json.toString().getBytes(StandardCharsets.UTF_8)));
-        if(getWritableDatabase().insertWithOnConflict("drafts",null,v,SQLiteDatabase.CONFLICT_REPLACE)==-1) throw new IllegalStateException("Write failed");
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // Retain older encrypted snapshots atomically with the new draft.
+            db.execSQL("INSERT INTO draft_history(draft_id,updated,iv,ciphertext) SELECT id,updated,iv,ciphertext FROM drafts WHERE id=?",new Object[]{id});
+            if(db.insertWithOnConflict("drafts",null,v,SQLiteDatabase.CONFLICT_REPLACE)==-1) throw new IllegalStateException("Write failed");
+            db.execSQL("DELETE FROM draft_history WHERE draft_id=? AND version_id NOT IN (SELECT version_id FROM draft_history WHERE draft_id=? ORDER BY version_id DESC LIMIT 60)",new Object[]{id,id});
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
     }
     JSONObject load(String id) throws Exception {
         try(Cursor c=getReadableDatabase().query("drafts",new String[]{"iv","ciphertext"},"id=?",new String[]{id},null,null,null)){
@@ -52,5 +64,31 @@ final class DraftStore extends SQLiteOpenHelper {
             while(c.moveToNext())entries.add(new Entry(c.getString(0),c.getLong(1)));
         }return entries;
     }
-    void delete(String id){getWritableDatabase().delete("drafts","id=?",new String[]{id});}
+    static final class Version {
+        final long id,updated;
+        Version(long id,long updated){this.id=id;this.updated=updated;}
+    }
+    List<Version> history(String id){
+        List<Version> versions=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().query("draft_history",new String[]{"version_id","updated"},"draft_id=?",new String[]{id},null,null,"version_id DESC")){
+            while(c.moveToNext())versions.add(new Version(c.getLong(0),c.getLong(1)));
+        }
+        return versions;
+    }
+    JSONObject loadVersion(String id,long version) throws Exception {
+        try(Cursor c=getReadableDatabase().query("draft_history",new String[]{"iv","ciphertext"},"draft_id=? AND version_id=?",new String[]{id,Long.toString(version)},null,null,null)){
+            if(!c.moveToFirst())throw new IllegalStateException("Missing version");
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,c.getBlob(0)));
+            cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
+            return new JSONObject(new String(cipher.doFinal(c.getBlob(1)),StandardCharsets.UTF_8));
+        }
+    }
+    void delete(String id){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            db.delete("draft_history","draft_id=?",new String[]{id});
+            db.delete("drafts","id=?",new String[]{id});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
 }
