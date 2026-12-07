@@ -12,14 +12,14 @@
   for (const e of all) count.set(identity(e),(count.get(identity(e)) || 0)+1);
   const fields = all.filter(e => count.get(identity(e)) === 1);
   const page = location.pathname + location.search;
-  if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), skipped: all.length-fields.length};
+  if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:document.querySelectorAll('[contenteditable=true]').length, frames:document.querySelectorAll('iframe').length}};
   if (mode === "capture") return {page,fields:fields.map(e=>({
     key:identity(e),value:e.type==="checkbox"||e.type==="radio" ? e.checked : e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value
   }))};
   if (mode === "restore") {
     if (!payload || payload.page !== page) return {error:"page"};
     const map = new Map(fields.map(e=>[identity(e),e]));
-    if (payload.fields.some(f=>!map.has(f.key))) return {error:"schema_changed"};
+    if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || !map.has(f.key))) return {error:"schema_changed"};
     let restored=0, skipped=0;
     for (const f of payload.fields) {
       const e=map.get(f.key);
@@ -36,7 +36,8 @@
       }
       e.dispatchEvent(new Event("input",{bubbles:true}));
       e.dispatchEvent(new Event("change",{bubbles:true}));
-      restored++;
+      const actual=e.type==="checkbox"||e.type==="radio"?e.checked:e.multiple?Array.from(e.selectedOptions,o=>o.value):e.value;
+      if(JSON.stringify(actual)===JSON.stringify(f.value)) restored++; else skipped++;
     }
     return {restored,skipped};
   }
