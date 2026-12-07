@@ -35,7 +35,7 @@ final class DraftStore extends SQLiteOpenHelper {
         cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
         ContentValues v=new ContentValues();v.put("id",id);v.put("updated",System.currentTimeMillis());v.put("iv",cipher.getIV());
         v.put("ciphertext",cipher.doFinal(json.toString().getBytes(StandardCharsets.UTF_8)));
-        getWritableDatabase().insertWithOnConflict("drafts",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        if(getWritableDatabase().insertWithOnConflict("drafts",null,v,SQLiteDatabase.CONFLICT_REPLACE)==-1) throw new IllegalStateException("Write failed");
     }
     JSONObject load(String id) throws Exception {
         try(Cursor c=getReadableDatabase().query("drafts",new String[]{"iv","ciphertext"},"id=?",new String[]{id},null,null,null)){
