@@ -28,8 +28,9 @@ public final class MainActivity extends Activity {
     private String script, activeId, activeUrl, lastSaved;
     private long generation;
     private boolean busy, resumed, ready;
+    private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(resumed){capture(false);handler.postDelayed(this,1200);}}};
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);capture(false);handler.postDelayed(this,1200);}}};
     private boolean trusted(String u){
         if(u==null)return false;
         Uri a=Uri.parse(u);
@@ -40,7 +41,8 @@ public final class MainActivity extends Activity {
         NetworkCapabilities n=c.getNetworkCapabilities(c.getActiveNetwork());
         return n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"اتصال متاح":"الاتصال غير مؤكد";
     }
-    private void note(String s){status.setText(network()+" | "+s);}
+    private String lastNote="الحفظ متوقف";
+    private void note(String s){lastNote=s;status.setText(network()+" | "+s);}
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
     private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
     @Override public void onCreate(Bundle b){
@@ -118,13 +120,32 @@ public final class MainActivity extends Activity {
             if(Boolean.TRUE.equals(v)||(v instanceof String&&!((String)v).trim().isEmpty())||(v instanceof org.json.JSONArray&&((org.json.JSONArray)v).length()>0))return true;
         }return false;
     }
+    private static final int EXPORT_SCHEMA=201;
     private void schema(){
         evaluate("schema",null,j->{
             TextView report=new TextView(this);report.setText(j.toString());report.setTextIsSelectable(true);report.setPadding(16,16,16,16);
             ScrollView scroll=new ScrollView(this);scroll.addView(report);
             new AlertDialog.Builder(this).setTitle("بنية الحقول دون القيم — راجع قبل المشاركة").setView(scroll)
-                .setPositiveButton("إغلاق",null).show();
+                .setPositiveButton("إغلاق",null).setNeutralButton("تصدير التقرير",(d,w)->{
+                    if(j.has("error")){note("التقرير غير متاح");return;}
+                    pendingSchema=j.toString();
+                    android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                    intent.setType("application/json");
+                    intent.putExtra(android.content.Intent.EXTRA_TITLE,"field-schema.json");
+                    try{startActivityForResult(intent,EXPORT_SCHEMA);}catch(Exception e){pendingSchema=null;note("تعذر فتح أداة التصدير");}
+                }).show();
         });
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT_SCHEMA)return;
+        String report=pendingSchema;pendingSchema=null;
+        if(result!=RESULT_OK||data==null||data.getData()==null||report==null)return;
+        try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
+            if(out==null)throw new java.io.IOException("No stream");
+            out.write(report.getBytes(StandardCharsets.UTF_8));note("تم تصدير تقرير الحقول");
+        }catch(Exception e){note("فشل تصدير التقرير");}
     }
     private void showDrafts(){
         List<DraftStore.Entry> list=store.list();
@@ -133,26 +154,40 @@ public final class MainActivity extends Activity {
         for(int i=0;i<list.size();i++)labels[i]=DateFormat.getDateTimeInstance().format(new Date(list.get(i).updated))+" — "+list.get(i).id.substring(0,8);
         new AlertDialog.Builder(this).setTitle("المسودات المحلية").setItems(labels,(d,i)->{
             DraftStore.Entry entry=list.get(i);
-            new AlertDialog.Builder(this).setTitle(labels[i]).setItems(new String[]{"استعادة على الصفحة الحالية","حذف بعد التأكد من حفظ الموقع"},(a,choice)->{
+            new AlertDialog.Builder(this).setTitle(labels[i]).setItems(new String[]{"استعادة على الصفحة الحالية","سجل النسخ السابقة","حذف بعد التأكد من حفظ الموقع"},(a,choice)->{
                 if(choice==0)restore(entry.id);
+                else if(choice==1)showHistory(entry.id);
                 else new AlertDialog.Builder(this).setMessage("حذف نهائي من هذا الجهاز؟").setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف",(x,y)->{if(entry.id.equals(activeId))disarm();store.delete(entry.id);note("حذفت المسودة");}).show();
             }).show();
         }).show();
     }
+    private void showHistory(String id){
+        List<DraftStore.Version> versions=store.history(id);
+        if(versions.isEmpty()){note("لا توجد نسخ أقدم");return;}
+        String[] labels=new String[versions.size()];
+        for(int i=0;i<versions.size();i++)labels[i]=DateFormat.getDateTimeInstance().format(new Date(versions.get(i).updated));
+        new AlertDialog.Builder(this).setTitle("النسخ السابقة").setItems(labels,(d,i)->{
+            try{restoreSnapshot(store.loadVersion(id,versions.get(i).id));}
+            catch(Exception e){note("تعذر قراءة النسخة");}
+        }).setNegativeButton("إغلاق",null).show();
+    }
     private void restore(String id){
+        try{restoreSnapshot(store.load(id));}catch(Exception e){note("تعذر فك المسودة");}
+    }
+    private void restoreSnapshot(JSONObject draft){
         if(!usable()){note("افتح نموذج الدعوى المطابق أولاً");return;}
-        try{
-            JSONObject draft=store.load(id);
-            new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية.").setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية.").setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
                 disarm();
                 evaluate("restore",draft,j->{
                     if(j.has("error")){note("رفضت الاستعادة: الصفحة أو بنية الحقول غير مطابقة");return;}
                     note("استعيد "+j.optInt("restored")+"؛ لم يستعد "+j.optInt("skipped")+"؛ راجع الحقول قبل الإرسال");
-                    // Preserve the original draft. Continue in a separate draft only if explicitly requested.
+                    if(j.optInt("skipped")==0 && j.optInt("restored")>0){
+                        // Continue with a separate encrypted draft, preserving the recovery source.
+                        activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
+                    }
                 });
             }).show();
-        }catch(Exception e){note("تعذر فك المسودة");}
     }
     @Override protected void onResume(){super.onResume();resumed=true;handler.post(tick);}
     @Override protected void onPause(){resumed=false;handler.removeCallbacks(tick);capture(false);super.onPause();}
