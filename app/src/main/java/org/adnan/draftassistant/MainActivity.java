@@ -102,15 +102,29 @@ public final class MainActivity extends Activity {
             if(j.has("error")){disarm();note("صفحة غير قابلة للحفظ");return;}
             if(j.optJSONArray("fields")==null||j.optJSONArray("fields").length()==0){note("لم توجد حقول مدعومة");return;}
             String current=j.toString();
+            if(lastSaved!=null && !hasValues(j)){note("النموذج فارغ؛ احتفظنا بآخر مسودة");return;}
             if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");return;}
             if(current.length()>500000){note("المسودة كبيرة؛ لم تحفظ التغييرات");return;}
             try{store.save(id,j);lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
             catch(Exception e){note("فشل الحفظ المحلي");}
         });
     }
+    private boolean hasValues(JSONObject j){
+        org.json.JSONArray a=j.optJSONArray("fields");
+        if(a==null)return false;
+        for(int i=0;i<a.length();i++){
+            JSONObject f=a.optJSONObject(i);if(f==null)continue;
+            Object v=f.opt("value");
+            if(Boolean.TRUE.equals(v)||(v instanceof String&&!((String)v).trim().isEmpty())||(v instanceof org.json.JSONArray&&((org.json.JSONArray)v).length()>0))return true;
+        }return false;
+    }
     private void schema(){
-        evaluate("schema",null,j->new AlertDialog.Builder(this).setTitle("بنية الحقول دون القيم")
-            .setMessage(j.toString()).setPositiveButton("إغلاق",null).show());
+        evaluate("schema",null,j->{
+            TextView report=new TextView(this);report.setText(j.toString());report.setTextIsSelectable(true);report.setPadding(16,16,16,16);
+            ScrollView scroll=new ScrollView(this);scroll.addView(report);
+            new AlertDialog.Builder(this).setTitle("بنية الحقول دون القيم — راجع قبل المشاركة").setView(scroll)
+                .setPositiveButton("إغلاق",null).show();
+        });
     }
     private void showDrafts(){
         List<DraftStore.Entry> list=store.list();
