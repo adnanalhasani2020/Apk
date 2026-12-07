@@ -1,0 +1,44 @@
+(function(mode, payload) {
+  "use strict";
+  if (location.protocol !== "https:" || location.hostname !== "judg.moj.gov.ye" || location.port !== "8065") return {error:"origin"};
+  if (document.querySelector('input[type=password]') || /login|register|signin|usersTbs\/create/i.test(location.pathname)) return {error:"auth"};
+  const allowed = new Set(["text","search","tel","email","url","number","date","datetime-local","time","month","week","checkbox","radio","textarea","select-one","select-multiple"]);
+  const all = Array.from(document.querySelectorAll("input,textarea,select")).filter(e =>
+    allowed.has(e.type) && !e.disabled && !e.readOnly && e.getClientRects().length &&
+    !/password|passwd|token|csrf|otp|captcha|secret|verification|username|login|رمز.التحقق/i.test([e.id,e.name,e.autocomplete,e.placeholder].join(" ")) &&
+    (e.id || e.name));
+  const identity = e => JSON.stringify([e.id || "",e.name || "",e.type,e.type === "radio" ? e.value : ""]);
+  const count = new Map();
+  for (const e of all) count.set(identity(e),(count.get(identity(e)) || 0)+1);
+  const fields = all.filter(e => count.get(identity(e)) === 1);
+  const page = location.pathname + location.search;
+  if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), skipped: all.length-fields.length};
+  if (mode === "capture") return {page,fields:fields.map(e=>({
+    key:identity(e),value:e.type==="checkbox"||e.type==="radio" ? e.checked : e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value
+  }))};
+  if (mode === "restore") {
+    if (!payload || payload.page !== page) return {error:"page"};
+    const map = new Map(fields.map(e=>[identity(e),e]));
+    if (payload.fields.some(f=>!map.has(f.key))) return {error:"schema_changed"};
+    let restored=0, skipped=0;
+    for (const f of payload.fields) {
+      const e=map.get(f.key);
+      if (!e || !e.isConnected) {skipped++;continue;}
+      if (e.type==="checkbox"||e.type==="radio") {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"checked").set.call(e,!!f.value);
+      } else if (e.multiple) {
+        if (!Array.isArray(f.value) || f.value.some(v=>!Array.from(e.options).some(o=>o.value===v))) {skipped++;continue;}
+        for (const o of e.options) o.selected=f.value.includes(o.value);
+      } else {
+        if (e.tagName==="SELECT" && !Array.from(e.options).some(o=>o.value===f.value)) {skipped++;continue;}
+        const proto=e.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:e.tagName==="SELECT"?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,"value").set.call(e,f.value);
+      }
+      e.dispatchEvent(new Event("input",{bubbles:true}));
+      e.dispatchEvent(new Event("change",{bubbles:true}));
+      restored++;
+    }
+    return {restored,skipped};
+  }
+  return {error:"mode"};
+})

@@ -1,0 +1,146 @@
+package org.adnan.draftassistant;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.webkit.*;
+import android.view.WindowManager;
+import android.widget.*;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+
+public final class MainActivity extends Activity {
+    private static final String HOME="https://judg.moj.gov.ye:8065/";
+    private WebView web;
+    private TextView status;
+    private DraftStore store;
+    private String script, activeId, activeUrl, lastSaved;
+    private long generation;
+    private boolean busy, resumed, ready;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){capture(false);handler.postDelayed(this,1200);}}};
+    private boolean trusted(String u){
+        if(u==null)return false;
+        Uri a=Uri.parse(u);
+        return "https".equalsIgnoreCase(a.getScheme())&&"judg.moj.gov.ye".equalsIgnoreCase(a.getHost())&&a.getPort()==8065&&a.getUserInfo()==null;
+    }
+    private String network(){
+        ConnectivityManager c=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        NetworkCapabilities n=c.getNetworkCapabilities(c.getActiveNetwork());
+        return n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"اتصال متاح":"الاتصال غير مؤكد";
+    }
+    private void note(String s){status.setText(network()+" | "+s);}
+    private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
+    private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        store=new DraftStore(this);
+        try(InputStream in=getAssets().open("forms.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            script=new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }catch(Exception e){finish();return;}
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
+        bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
+        bar.addView(button("مسودة جديدة",this::newDraft));
+        bar.addView(button("حفظ الآن",()->capture(true)));
+        bar.addView(button("المسودات",this::showDrafts));
+        bar.addView(button("إيقاف الحفظ",()->{disarm();note("الحفظ متوقف");}));
+        bar.addView(button("فحص الحقول",this::schema));
+        scroll.addView(bar);root.addView(scroll);
+        web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        WebSettings s=web.getSettings();
+        s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
+        WebView.setWebContentsDebuggingEnabled(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !trusted(r.getUrl().toString());}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,String u){return !trusted(u);}
+            @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){disarm();ready=false;if(!trusted(u))w.stopLoading();note("الحفظ متوقف أثناء الانتقال");}
+            @Override public void onPageFinished(WebView w,String u){ready=trusted(u);note("اختر نموذج الدعوى ثم مسودة جديدة");}
+            @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){h.cancel();ready=false;disarm();note("شهادة الاتصال غير صالحة");}
+            @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){ready=false;disarm();note("تعذر فتح الصفحة؛ المسودات السابقة محفوظة");}}
+        });
+        note("الحفظ متوقف");web.loadUrl(HOME);
+    }
+    private boolean usable(){return ready&&trusted(web.getUrl());}
+    private interface Result {void accept(JSONObject j);}
+    private void evaluate(String mode,JSONObject data,Result cb){
+        if(!usable()){note("افتح صفحة الموقع أولاً");return;}
+        final long g=generation;final String url=web.getUrl();
+        web.evaluateJavascript(script+"("+JSONObject.quote(mode)+","+(data==null?"null":data.toString())+")",raw->{
+            if(g!=generation||!url.equals(web.getUrl())||isFinishing())return;
+            try{cb.accept(new JSONObject(raw));}catch(Exception e){busy=false;note("تعذر قراءة الحقول");}
+        });
+    }
+    private void newDraft(){
+        if(!usable()){note("افتح نموذج الدعوى أولاً");return;}
+        new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
+            disarm();activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
+        }).show();
+    }
+    private void capture(boolean manual){
+        if(activeId==null){if(manual)note("اختر مسودة جديدة أو استعد مسودة");return;}
+        if(!usable()||!activeUrl.equals(web.getUrl())){disarm();note("تغيرت الصفحة؛ الحفظ متوقف");return;}
+        if(busy)return;busy=true;
+        final String id=activeId;
+        evaluate("capture",null,j->{
+            busy=false;
+            if(j.has("error")){disarm();note("صفحة غير قابلة للحفظ");return;}
+            if(j.optJSONArray("fields")==null||j.optJSONArray("fields").length()==0){note("لم توجد حقول مدعومة");return;}
+            String current=j.toString();
+            if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");return;}
+            if(current.length()>500000){note("المسودة كبيرة؛ لم تحفظ التغييرات");return;}
+            try{store.save(id,j);lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
+            catch(Exception e){note("فشل الحفظ المحلي");}
+        });
+    }
+    private void schema(){
+        evaluate("schema",null,j->new AlertDialog.Builder(this).setTitle("بنية الحقول دون القيم")
+            .setMessage(j.toString()).setPositiveButton("إغلاق",null).show());
+    }
+    private void showDrafts(){
+        List<DraftStore.Entry> list=store.list();
+        if(list.isEmpty()){note("لا توجد مسودات");return;}
+        String[] labels=new String[list.size()];
+        for(int i=0;i<list.size();i++)labels[i]=DateFormat.getDateTimeInstance().format(new Date(list.get(i).updated))+" — "+list.get(i).id.substring(0,8);
+        new AlertDialog.Builder(this).setTitle("المسودات المحلية").setItems(labels,(d,i)->{
+            DraftStore.Entry entry=list.get(i);
+            new AlertDialog.Builder(this).setTitle(labels[i]).setItems(new String[]{"استعادة على الصفحة الحالية","حذف بعد التأكد من حفظ الموقع"},(a,choice)->{
+                if(choice==0)restore(entry.id);
+                else new AlertDialog.Builder(this).setMessage("حذف نهائي من هذا الجهاز؟").setNegativeButton("إلغاء",null)
+                    .setPositiveButton("حذف",(x,y)->{if(entry.id.equals(activeId))disarm();store.delete(entry.id);note("حذفت المسودة");}).show();
+            }).show();
+        }).show();
+    }
+    private void restore(String id){
+        if(!usable()){note("افتح نموذج الدعوى المطابق أولاً");return;}
+        try{
+            JSONObject draft=store.load(id);
+            new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية.").setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
+                disarm();
+                evaluate("restore",draft,j->{
+                    if(j.has("error")){note("رفضت الاستعادة: الصفحة أو بنية الحقول غير مطابقة");return;}
+                    note("استعيد "+j.optInt("restored")+"؛ لم يستعد "+j.optInt("skipped")+"؛ راجع الحقول قبل الإرسال");
+                    // Preserve the original draft. Continue in a separate draft only if explicitly requested.
+                });
+            }).show();
+        }catch(Exception e){note("تعذر فك المسودة");}
+    }
+    @Override protected void onResume(){super.onResume();resumed=true;handler.post(tick);}
+    @Override protected void onPause(){resumed=false;handler.removeCallbacks(tick);capture(false);super.onPause();}
+    @Override protected void onDestroy(){handler.removeCallbacks(tick);disarm();if(web!=null)web.destroy();if(store!=null)store.close();super.onDestroy();}
+}
