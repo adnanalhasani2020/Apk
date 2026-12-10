@@ -138,7 +138,7 @@ public final class OfflineActivity extends Activity {
             doc=next;id=key;dirty=false;render();remember();return true;
         }catch(Exception e){Toast.makeText(this,"تعذّر فتح المسودة",1).show();return false;}
     }
-    private void remember(){getSharedPreferences("editor",0).edit().putString("last",id).commit();}
+    private void remember(){getSharedPreferences("editor",0).edit().putString("last",id).putString("lastDraft",id).commit();}
     private void newCase(){
         if(!save())return;
         try{
