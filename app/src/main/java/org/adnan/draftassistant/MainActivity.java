@@ -28,6 +28,8 @@ public final class MainActivity extends Activity {
     private String script, activeId, activeUrl, lastSaved;
     private long generation;
     private boolean busy, resumed, ready;
+    private boolean pageFailed;
+    private android.widget.ProgressBar progress;
     private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);capture(false);handler.postDelayed(this,1200);}}};
@@ -53,30 +55,65 @@ public final class MainActivity extends Activity {
             script=new String(out.toByteArray(),StandardCharsets.UTF_8);
         }catch(Exception e){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status);
+        status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
+        bar.addView(button("إعادة التحميل",()->web.loadUrl(HOME)));
         bar.addView(button("مسودة جديدة",this::newDraft));
         bar.addView(button("حفظ الآن",()->capture(true)));
         bar.addView(button("المسودات",this::showDrafts));
         bar.addView(button("إيقاف الحفظ",()->{disarm();note("الحفظ متوقف");}));
         bar.addView(button("فحص الحقول",this::schema));
-        scroll.addView(bar);root.addView(scroll);
+        scroll.addView(bar,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+        progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
+        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
         WebView.setWebContentsDebuggingEnabled(false);
+        CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onProgressChanged(WebView w,int p){progress.setProgress(p);progress.setVisibility(p<100&&!pageFailed?android.view.View.VISIBLE:android.view.View.GONE);}
+        });
         web.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return !trusted(r.getUrl().toString());}
-            @Override public boolean shouldOverrideUrlLoading(WebView w,String u){return !trusted(u);}
-            @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){disarm();ready=false;if(!trusted(u))w.stopLoading();note("الحفظ متوقف أثناء الانتقال");}
-            @Override public void onPageFinished(WebView w,String u){ready=trusted(u);note("اختر نموذج الدعوى ثم مسودة جديدة");}
-            @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){h.cancel();ready=false;disarm();note("شهادة الاتصال غير صالحة");}
-            @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){ready=false;disarm();note("تعذر فتح الصفحة؛ المسودات السابقة محفوظة");}}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
+                if(trusted(r.getUrl().toString()))return false;
+                if(r.isForMainFrame())failPage("تم منع تحويل خارج عنوان الموقع الموثوق");
+                return true;
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView w,String u){
+                if(trusted(u))return false;
+                failPage("تم منع تحويل خارج عنوان الموقع الموثوق");return true;
+            }
+            @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){
+                disarm();ready=false;pageFailed=false;
+                if(!trusted(u)){w.stopLoading();failPage("عنوان غير مسموح");return;}
+                progress.setVisibility(android.view.View.VISIBLE);note("جارٍ فتح الموقع...");
+            }
+            @Override public void onPageFinished(WebView w,String u){
+                progress.setVisibility(android.view.View.GONE);
+                if(pageFailed)return;
+                ready=trusted(u);note(ready?"تم تحميل الصفحة؛ اختر نموذج الدعوى":"عنوان غير مسموح");
+            }
+            @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){
+                h.cancel();failPage("خطأ شهادة HTTPS (رمز "+e.getPrimaryError()+")؛ لم يتم تجاوز الحماية");
+            }
+            @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
+                if(r.isForMainFrame())failPage("تعذر فتح الصفحة: "+e.getErrorCode()+" — "+e.getDescription());
+            }
+            @Override public void onReceivedHttpError(WebView w,WebResourceRequest r,WebResourceResponse e){
+                if(r.isForMainFrame())failPage("خطأ استجابة الخادم HTTP "+e.getStatusCode());
+            }
         });
         note("الحفظ متوقف");web.loadUrl(HOME);
+    }
+    private void failPage(String message){
+        pageFailed=true;ready=false;disarm();
+        progress.setVisibility(android.view.View.GONE);
+        note(message);
     }
     private boolean usable(){return ready&&trusted(web.getUrl());}
     private interface Result {void accept(JSONObject j);}
