@@ -16,7 +16,9 @@ final class AnalysisEngine {
             JSONObject req=new JSONObject().put("messages",new JSONArray()
                 .put(new JSONObject().put("role","system").put("content",INSTRUCTIONS))
                 .put(new JSONObject().put("role","user").put("content",raw)))
-                .put("temperature",0).put("max_tokens",2048).put("stream",false);
+                .put("temperature",0).put("max_tokens",2048).put("stream",false)
+                .put("chat_template_kwargs",new JSONObject().put("enable_thinking",false))
+                .put("response_format",new JSONObject().put("type","json_object"));
             JSONObject reply=post("http://127.0.0.1:8080/v1/chat/completions",req,null,secret);
             result=new JSONObject(reply.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim());
         }else{
