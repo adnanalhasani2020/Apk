@@ -209,8 +209,15 @@
   const matched = (f,el) => el && el.isConnected &&
     JSON.stringify(richMap.has(f.key)?el.innerText:read(el))===JSON.stringify(f.value);
   if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), richEditors:rich.map(e=>({key:editorKey(e),type:"plain-text-editor"})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:editors.length-rich.length, frames:document.querySelectorAll('iframe').length}};
+  const cascadeNames=["Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"];
+  const cascadeContext=e=>{
+    const i=cascadeNames.indexOf(e.name);
+    if(i<1)return null;
+    const parents=cascadeNames.slice(0,i).map(name=>controls.find(x=>x.name===name)?.value||"");
+    return JSON.stringify(parents);
+  };
   if (mode === "capture" || mode === "offline") return {page,rows,fields:fields.map(e=>({
-    key:identity(e),value:read(e),meta:mode==="offline"?{...rules(e),label:String(e.labels?.[0]?.textContent||e.placeholder||e.name||e.id).trim().slice(0,100),options:e.type.startsWith("select-")?Array.from(e.options).filter(o=>!o.disabled||o.selected||o.value===e.value).map(o=>[o.value,o.text]):undefined}:undefined
+    key:identity(e),value:read(e),meta:mode==="offline"?{...rules(e),label:String(e.labels?.[0]?.textContent||e.placeholder||e.name||e.id).trim().slice(0,100),context:cascadeContext(e),options:e.type.startsWith("select-")?Array.from(e.options).filter(o=>!o.disabled||o.selected||o.value===e.value).map(o=>[o.value,o.text]):undefined}:undefined
   })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText,meta:mode==="offline"?{...rules(e),label:JSON.parse(editorKey(e))[1]}:undefined})))};
   if (["restore","parents","verify"].includes(mode)) {
     if(payload && payload.starter && payload.page==="local"){
