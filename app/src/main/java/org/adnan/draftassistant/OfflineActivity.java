@@ -106,7 +106,7 @@ public final class OfflineActivity extends Activity {
         if(directory==null){status.setText("مساحة التخزين غير متاحة");return;}
         final java.io.File file=new java.io.File(directory,"Qwen3-0.6B-Q4_K_M.gguf");
         LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
-        label(panel,"Qwen3-0.6B Q4_K_M • نحو نصف جيجابايت. التنزيل لا يثبت محرك التشغيل؛ يلزم حالياً خادم llama.cpp محلي موثوق.",15,INK);
+        label(panel,"Qwen3-0.6B Q4_K_M • نحو نصف جيجابايت. يعمل المحرك المدمج دون خادم بعد اكتمال التنزيل.",15,INK);
         TextView info=label(panel,"",14,INK);
         ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);panel.addView(progress,-1,-2);
         LinearLayout controls=box(true);panel.addView(controls,-1,-2);
@@ -193,9 +193,10 @@ public final class OfflineActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("طريقة تحليل الدعوى").setItems(new String[]{
             "تحليل برمجي • دون إنترنت",
             "نموذج محلي • llama-server على الجهاز",
-            "Gemini API • معالجة خارجية"
+            "Gemini API • معالجة خارجية",
+            "Qwen • المحرك المدمج دون إنترنت"
         },(d,mode)->{
-            if(mode==0){analyzeWord(uri,pasted,0,null,null);return;}
+            if(mode==0||mode==3){analyzeWord(uri,pasted,mode,null,null);return;}
             LinearLayout settings=box(false);settings.setPadding(dp(18),dp(8),dp(18),dp(8));
             EditText secret=new EditText(this);secret.setSingleLine(true);secret.setSaveEnabled(false);
             secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -221,7 +222,10 @@ public final class OfflineActivity extends Activity {
                 final String raw;
                 if(pasted!=null)raw=pasted;
                 else try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException();raw=WordImport.read(in);}
-                java.util.Map<String,String> sections=AnalysisEngine.analyze(raw,mode,secret,model);
+                java.io.File modelDir=getExternalFilesDir("models");
+                java.io.File localFile=modelDir==null?null:new java.io.File(modelDir,"Qwen3-0.6B-Q4_K_M.gguf");
+                if(mode==3&&(localFile==null||!validModel(localFile,0)))throw new java.io.IOException("Download model first");
+                java.util.Map<String,String> sections=mode==3?LocalInference.analyze(localFile,raw):AnalysisEngine.analyze(raw,mode,secret,model);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
                     StringBuilder summary=new StringBuilder("سيتم ملء الحقول الفارغة فقط بالقيم المستخرجة. تحقق من كل حقل قبل الاعتماد. النص الكامل سيبقى في الملاحظات المحلية للمراجعة. لن تُرسل البيانات إلى الوزارة.\n\n");
