@@ -90,8 +90,69 @@
       if(!view){view=document.createElement("meta");view.name="viewport";document.head.appendChild(view);}
       view.content="width=device-width, initial-scale=1";
       const style=document.createElement("style");style.id="da-mobile";
-      style.textContent='@media(max-width:1100px){.da-wrap{min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-wrap:anywhere;white-space:normal!important}.da-panel,.da-panel>tbody,.da-panel>thead,.da-panel>tfoot,.da-line,.da-line>td,.da-line>th,.da-stack{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;white-space:normal!important;height:auto!important;float:none!important;margin-inline:0!important}.da-panel{direction:rtl}.da-line{padding-block:6px;border-bottom:1px solid #dae5ea}.da-line>td,.da-line>th{padding:4px 6px!important;text-align:start!important}.da-wrap :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,.select2-container,.note-editor){width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;font-size:16px!important}.da-wrap .input-group{flex-wrap:wrap!important}.da-wrap .input-group>input{flex:1 1 50%!important}.da-meter{display:block;direction:rtl;font-size:13px;color:#006c63;padding:4px 0;white-space:normal}}';
+      style.textContent='@media(max-width:1100px){.da-wrap{min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-wrap:normal;word-break:normal;white-space:normal!important}.da-panel,.da-panel>tbody,.da-panel>thead,.da-panel>tfoot,.da-line,.da-line>td,.da-line>th,.da-stack{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;white-space:normal!important;height:auto!important;float:none!important;margin-inline:0!important}.da-panel{direction:rtl}.da-line{padding-block:6px;border-bottom:1px solid #dae5ea}.da-line>td,.da-line>th{padding:4px 6px!important;text-align:start!important}.da-wrap :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,.select2-container,.note-editor){width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;font-size:16px!important}.da-wrap .input-group{flex-wrap:wrap!important}.da-wrap .input-group>input{flex:1 1 50%!important}.da-meter{display:block;direction:rtl;font-size:13px;color:#006c63;padding:4px 0;white-space:normal}}';
+      style.textContent+=`
+        @media(max-width:1100px){
+          table.da-panel>colgroup,.da-panel .da-heading,.da-panel .da-heading>th,.da-panel .da-heading>td,
+          .da-panel .da-redundant:empty,.da-wrap .da-repeat{display:none!important}
+          .da-panel>thead,.da-panel>tbody,.da-panel>tfoot,.da-panel .da-line,.da-panel .da-line>td,.da-panel .da-line>th{
+            table-layout:auto!important;position:static!important;white-space:normal!important;
+            overflow-wrap:normal!important;word-break:normal!important;writing-mode:horizontal-tb!important;
+            min-height:0!important;max-height:none!important;line-height:1.55!important
+          }
+          .da-panel>thead{border:none!important;padding:0!important}
+          .da-panel .da-line>td,.da-panel .da-line>th{padding:7px 5px!important;border:0!important}
+          .da-panel .da-line{border:1px solid #d9e5e8!important;border-radius:12px;padding:8px!important;margin-block:0 12px!important}
+          .da-panel .da-line>td[data-da-title]::before{
+            content:attr(data-da-title)!important;display:block!important;position:static!important;float:none!important;
+            width:100%!important;max-width:100%!important;padding:0 0 5px!important;white-space:normal!important;
+            text-align:right!important;font-size:15px;font-weight:600;color:#25445c;line-height:1.6!important
+          }
+          .da-panel .da-line>td.da-existing::before{content:none!important}
+          .da-panel .da-line>td .da-wrap:not(.input-group){max-width:100%!important;min-width:0!important}
+          .da-panel input[type=file]{width:100%!important;max-width:100%!important}
+          .da-panel .da-line label{white-space:normal!important;word-break:normal!important;max-width:100%!important}
+          .da-meter{line-height:1.6;text-align:start}
+        }`;
       document.head.appendChild(style);
+      const interactive='input:not([type=hidden]),select,textarea,button,a[href],[role=button],[onclick],[contenteditable=true]';
+      const clean=s=>(s||"").replace(/\s+/g," ").trim();
+      function stack(table){
+        const list=Array.from(table.rows);
+        let titles=[];
+        for(const row of list){
+          const cells=Array.from(row.cells);
+          if(row.parentElement.tagName==="THEAD"&&row.querySelector(interactive))row.classList.add("da-line");
+          const heading=!row.querySelector(interactive)&&cells.length>1&&(
+            row.parentElement.tagName==="THEAD"||cells.every(c=>c.tagName==="TH")||
+            (row===list[0]&&cells.length>=3&&/المدع|الجنسية|الهاتف|المستند|المرفق|التاريخ/.test(row.textContent)));
+          row.classList.toggle("da-heading",heading);
+          if(heading){titles=cells.map(c=>clean(c.textContent));continue;}
+          if(!row.getClientRects().length||row.hidden||getComputedStyle(row).display==="none")continue;
+          row.classList.add("da-line");
+          cells.forEach((cell,i)=>{
+            cell.classList.toggle("da-redundant",!cell.querySelector(interactive)&&!clean(cell.textContent)&&!cell.querySelector("img,svg,canvas"));
+            const control=cell.querySelector('input:not([type=hidden]),textarea,select');
+            if(!control||control.closest("table")!==table||cell.tagName!=="TD")return;
+            const title=clean(titles[i]||cell.getAttribute("data-label")||cell.getAttribute("data-title"));
+            if(!title)return;
+            const labeled=Array.from(cell.querySelectorAll("label")).some(l=>clean(l.textContent));
+            cell.classList.toggle("da-existing",labeled);
+            if(labeled)cell.removeAttribute("data-da-title");else cell.setAttribute("data-da-title",title);
+            if(!control.labels?.length&&!control.hasAttribute("aria-label"))control.setAttribute("aria-label",title);
+          });
+        }
+      }
+      function dedupe(e){
+        const cell=e.closest("td")||e.closest(".form-group")||e.parentElement;
+        if(!cell)return;
+        const native=Array.from(cell.querySelectorAll('small,span,div,p,label')).filter(n=>
+          !n.classList.contains("da-meter")&&!n.querySelector(interactive)&&
+          /^[0-9٠-٩۰-۹]+\s*(?:حرف|أحرف|حروف)\s*متبقي[ةه]?[.!]?$/.test(clean(n.textContent)));
+        const limited=rules(e).max>=0;
+        for(const n of native)n.classList.toggle("da-repeat",limited);
+        e.daMeter.classList.toggle("da-repeat",!limited&&native.length>0);
+      }
       const fit=()=>{
         for(const e of document.querySelectorAll('form input:not([type=hidden]),form textarea,form select,form [contenteditable=true]')){
           if(!e.getClientRects().length||e.closest('[hidden],.modal,.dropdown-menu'))continue;
@@ -101,7 +162,8 @@
             if(p.tagName==="TR")p.classList.add("da-line");
             if(p.matches(".row,.form-group,.d-flex")&&!p.matches(".input-group,.note-toolbar"))p.classList.add("da-stack");
           }
-          if(e.daMeter?.isConnected||!["text","tel","email","textarea","search"].includes(e.type))continue;
+          if(e.daMeter?.isConnected){dedupe(e);continue;}
+          if(!["text","tel","email","textarea","search"].includes(e.type))continue;
           if(e.dataset.daReady)e.nextElementSibling?.matches(".da-meter")&&e.nextElementSibling.remove();e.dataset.daReady="1";
           const meter=document.createElement("small");meter.className="da-meter";e.daMeter=meter;
           (e.closest(".input-group")||e).after(meter);
@@ -109,9 +171,11 @@
             const r=rules(e),n=e.value.length;
             const msg="المكتوب "+n+(r.max>=0?" • المتبقي "+(r.max-n):"")+(r.min>n?" • ينقص "+(r.min-n):"")+(r.required&&!n?" • مطلوب":"");
             if(meter.textContent!==msg)meter.textContent=msg;
+            dedupe(e);
           };
           e.addEventListener("input",update);e.addEventListener("change",update);update();
         }
+        document.querySelectorAll("table.da-panel").forEach(stack);
       };
       fit();
       new MutationObserver(ms=>{if(ms.some(m=>Array.from(m.addedNodes).some(n=>n.nodeType===1)))fit()}).observe(document.body,{childList:true,subtree:true});
