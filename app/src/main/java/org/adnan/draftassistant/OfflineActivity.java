@@ -90,10 +90,18 @@ public final class OfflineActivity extends Activity {
         return false;
     }
     private static final int PICK_WORD=310;
+    private void modelHelp(){
+        new AlertDialog.Builder(this).setTitle("النموذج المحلي Qwen3-0.6B")
+            .setMessage("نزّل ملف GGUF المضغوط Q4_K_M من المصدر الرسمي. حجم النموذج يقارب نصف جيجابايت. التشغيل الحالي يحتاج llama-server على الجهاز بعنوان 127.0.0.1:8080 ومفتاح حماية. تنزيل الملف وحده لا يشغّل النموذج.")
+            .setPositiveButton("صفحة تنزيل النموذج",(d,w)->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://huggingface.co/Qwen/Qwen3-0.6B-GGUF")));}
+                catch(Exception ex){status.setText("تعذر فتح صفحة التنزيل");}
+            }).setNegativeButton("إغلاق",null).show();
+    }
     private void importMenu(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
         new AlertDialog.Builder(this).setTitle("مصدر نص الدعوى")
-            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى"},(d,i)->{if(i==0)pickWord();else pasteCase();})
+            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى","تنزيل وإعداد النموذج المحلي"},(d,i)->{if(i==0)pickWord();else if(i==1)pasteCase();else modelHelp();})
             .setNegativeButton("إلغاء",null).show();
     }
     private void pasteCase(){
