@@ -6,7 +6,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 final class LocalInference {
     interface Progress { void update(int done,int total); }
-    private static native byte[] generate(byte[] path,byte[] prompt,AtomicBoolean cancelled) throws IOException;
+    private static native long open(byte[] path) throws IOException;
+    private static native void close(long handle);
+    private static native byte[] generate(long handle,byte[] prompt,AtomicBoolean cancelled) throws IOException;
     static List<String> chunks(String raw){
         List<String> parts=new ArrayList<>();
         for(int start=0;start<raw.length();){
@@ -45,15 +47,19 @@ final class LocalInference {
         Map<String,String> result=new LinkedHashMap<>();
         Set<String> conflicts=new HashSet<>();
         progress.update(0,parts.size());
+        if(cancelled.get())throw new InterruptedIOException("Cancelled");
+        long handle=open(file.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+        try {
         for(int i=0;i<parts.size();i++){
             if(cancelled.get())throw new InterruptedIOException("Cancelled");
             String part=parts.get(i);
             String prompt="<|im_start|>system\n"+AnalysisEngine.INSTRUCTIONS+"<|im_end|>\n<|im_start|>user\n"+part+" /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
-            String answer=new String(generate(file.getAbsolutePath().getBytes(StandardCharsets.UTF_8),prompt.getBytes(StandardCharsets.UTF_8),cancelled),StandardCharsets.UTF_8).trim();
+            String answer=new String(generate(handle,prompt.getBytes(StandardCharsets.UTF_8),cancelled),StandardCharsets.UTF_8).trim();
             if(cancelled.get())throw new InterruptedIOException("Cancelled");
             merge(result,conflicts,AnalysisEngine.verify(part,new JSONObject(answer)),raw);
             progress.update(i+1,parts.size());
         }
         return result;
+        } finally { close(handle); }
     }
 }
