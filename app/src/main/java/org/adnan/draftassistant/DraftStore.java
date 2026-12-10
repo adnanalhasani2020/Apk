@@ -81,6 +81,33 @@ final class DraftStore extends SQLiteOpenHelper {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
         return gen.generateKey();
     }
+    private static final String OPTION_CACHE="cascade_options_v1";
+    void cacheOptions(JSONObject doc)throws Exception{
+        org.json.JSONArray fields=doc.optJSONArray("fields");
+        if(fields==null)return;
+        JSONObject cache=new JSONObject();
+        try{cache=load(OPTION_CACHE);}catch(Exception ignored){}
+        boolean changed=false;
+        for(int i=0;i<fields.length();i++){
+            JSONObject f=fields.optJSONObject(i);
+            if(f==null)continue;
+            JSONObject m=f.optJSONObject("meta");
+            if(m==null||m.isNull("context"))continue;
+            org.json.JSONArray options=m.optJSONArray("options");
+            if(options==null||options.length()==0)continue;
+            String name=Cases.key(f).optString(1);
+            if(!name.equals("Lawsuit.Side1No")&&!name.equals("Lawsuit.Side2No"))continue;
+            String k=name+":"+m.getString("context");
+            if(!options.toString().equals(cache.optString(k))){
+                cache.put(k,options.toString());changed=true;
+            }
+        }
+        if(changed&&cache.toString().length()<500000)save(OPTION_CACHE,cache);
+    }
+    org.json.JSONArray cachedOptions(String name,String context){
+        try{return new org.json.JSONArray(load(OPTION_CACHE).getString(name+":"+context));}
+        catch(Exception ignored){return new org.json.JSONArray();}
+    }
     void save(String id, JSONObject json) throws Exception {
         if(locked(id))throw new IllegalStateException("Locked");
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
@@ -109,7 +136,7 @@ final class DraftStore extends SQLiteOpenHelper {
     List<Entry> list(){
         List<Entry> entries=new ArrayList<>();
         try(Cursor c=getReadableDatabase().query("drafts",new String[]{"id","updated"},null,null,null,null,"updated DESC")){
-            while(c.moveToNext())entries.add(new Entry(c.getString(0),c.getLong(1)));
+            while(c.moveToNext())if(!OPTION_CACHE.equals(c.getString(0)))entries.add(new Entry(c.getString(0),c.getLong(1)));
         }return entries;
     }
     static final class Version {
