@@ -34,7 +34,8 @@ final class DraftStore extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT state FROM outcomes WHERE draft_id=?",new String[]{id})){
             if(!c.moveToFirst())return 0;
             switch(c.getString(0)){
-                case "saved":case "manualYes":return 1;
+                case "saved":return 1;
+                case "manualYes":return 3;
                 case "failed":case "manualNo":return 2;
                 case "unknown":return 3;
                 default:return 0;
@@ -55,6 +56,7 @@ final class DraftStore extends SQLiteOpenHelper {
     void mark(String id,String state){
         if(bucket(id)==1)return;
         if(id==null)return;
+        if("manualYes".equals(state))state="unknown";
         getWritableDatabase().execSQL("INSERT OR REPLACE INTO outcomes SELECT id,?,? FROM drafts WHERE id=?",new Object[]{state,System.currentTimeMillis(),id});
     }
     String outcome(String id){
