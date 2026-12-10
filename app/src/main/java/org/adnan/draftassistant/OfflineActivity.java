@@ -60,7 +60,7 @@ public final class OfflineActivity extends Activity {
         LinearLayout online=box(true);
         action(online,"فتح نموذج الوزارة • قوائم مباشرة",false,()->{if(save())startActivityForResult(new Intent(this,MainActivity.class),10);});
         root.addView(online,-1,-2);
-        LinearLayout imports=box(true);action(imports,"استيراد دعوى من Word",false,this::pickWord);root.addView(imports,-1,-2);
+        LinearLayout imports=box(true);action(imports,"استيراد دعوى",false,this::importMenu);root.addView(imports,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         foot=box(true);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
@@ -90,6 +90,40 @@ public final class OfflineActivity extends Activity {
         return false;
     }
     private static final int PICK_WORD=310;
+    private void importMenu(){
+        if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
+        new AlertDialog.Builder(this).setTitle("مصدر نص الدعوى")
+            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى"},(d,i)->{if(i==0)pickWord();else pasteCase();})
+            .setNegativeButton("إلغاء",null).show();
+    }
+    private void pasteCase(){
+        if(!save()||store.locked(id))return;
+        final String target=id;
+        LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+        label(panel,"ألصق النص كاملاً أو اكتبه. سيُحفظ الأصل محلياً قبل التحليل.",14,INK);
+        EditText input=new EditText(this);input.setSaveEnabled(false);input.setGravity(Gravity.TOP|Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(6);input.setMaxLines(12);input.setTextSize(16);
+        input.setHint("ألصق نص الدعوى هنا");input.setText(doc.optString("pendingImport"));panel.addView(input,-1,-2);
+        LinearLayout controls=box(true);
+        action(controls,"لصق",false,()->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clipboard==null||!clipboard.hasPrimaryClip())return;
+            android.content.ClipData clip=clipboard.getPrimaryClip();
+            if(clip!=null&&clip.getItemCount()>0){CharSequence value=clip.getItemAt(0).getText();if(value!=null)input.setText(value);}
+        });
+        panel.addView(controls,-1,-2);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إضافة نص الدعوى").setView(panel)
+            .setNegativeButton("إغلاق",null).setPositiveButton("حفظ وتحليل",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String raw=input.getText().toString();
+            if(raw.trim().isEmpty()||raw.length()>200000){input.setError("أدخل نصاً بين حرف واحد و200 ألف حرف");return;}
+            if(!target.equals(id)||store.locked(id))return;
+            try{doc.put("pendingImport",raw);dirty=true;if(!save())return;dialog.dismiss();chooseAnalysis(null,raw);}
+            catch(Exception e){status.setText("تعذر حفظ النص");}
+        }));
+        dialog.show();
+    }
     private void pickWord(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
         if(!save())return;
@@ -97,13 +131,14 @@ public final class OfflineActivity extends Activity {
         i.setType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
         try{startActivityForResult(i,PICK_WORD);}catch(Exception e){status.setText("تعذر فتح منتقي الملفات");}
     }
-    private void importWord(android.net.Uri uri){
+    private void importWord(android.net.Uri uri){chooseAnalysis(uri,null);}
+    private void chooseAnalysis(android.net.Uri uri,String pasted){
         new AlertDialog.Builder(this).setTitle("طريقة تحليل الدعوى").setItems(new String[]{
             "تحليل برمجي • دون إنترنت",
             "نموذج محلي • llama-server على الجهاز",
             "Gemini API • معالجة خارجية"
         },(d,mode)->{
-            if(mode==0){analyzeWord(uri,0,null,null);return;}
+            if(mode==0){analyzeWord(uri,pasted,0,null,null);return;}
             LinearLayout settings=box(false);settings.setPadding(dp(18),dp(8),dp(18),dp(8));
             EditText secret=new EditText(this);secret.setSingleLine(true);secret.setSaveEnabled(false);
             secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -117,17 +152,18 @@ public final class OfflineActivity extends Activity {
                     String key=secret.getText().toString().trim();
                     String m=model.getText().toString().trim();
                     if(key.isEmpty()||(mode==2&&!m.matches("gemini-[a-zA-Z0-9.-]+"))){status.setText("أكمل إعدادات التحليل");return;}
-                    analyzeWord(uri,mode,key,m);
+                    analyzeWord(uri,pasted,mode,key,m);
                 }).show();
         }).setNegativeButton("إلغاء",null).show();
     }
-    private void analyzeWord(android.net.Uri uri,int mode,String secret,String model){
+    private void analyzeWord(android.net.Uri uri,String pasted,int mode,String secret,String model){
         final String target=id;
-        status.setText(mode==2?"جارٍ التحليل عبر Gemini":"جارٍ تحليل Word محلياً");
+        status.setText(mode==2?"جارٍ التحليل عبر Gemini":"جارٍ تحليل النص محلياً");
         new Thread(()->{
-            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
-                if(in==null)throw new java.io.IOException();
-                String raw=WordImport.read(in);
+            try{
+                final String raw;
+                if(pasted!=null)raw=pasted;
+                else try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException();raw=WordImport.read(in);}
                 java.util.Map<String,String> sections=AnalysisEngine.analyze(raw,mode,secret,model);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
@@ -136,7 +172,7 @@ public final class OfflineActivity extends Activity {
                         String v=e.getValue();summary.append(v.length()>140?v.substring(0,140)+"…":v).append("\n\n");
                     }
                     if(sections.isEmpty())summary.append("لم نجد عناوين واضحة؛ سيُحفظ النص في الملاحظات فقط.");
-                    new AlertDialog.Builder(this).setTitle("مراجعة استيراد Word").setMessage(summary.toString())
+                    new AlertDialog.Builder(this).setTitle("مراجعة توزيع نص الدعوى").setMessage(summary.toString())
                         .setNegativeButton("إلغاء",null).setPositiveButton("استيراد إلى المسودة",(d,w)->{
                             if(!target.equals(id)||store.locked(id))return;
                             try{
@@ -154,7 +190,8 @@ public final class OfflineActivity extends Activity {
                                     f.put("value",value);
                                 }
                                 String notes=doc.optString("notes");
-                                doc.put("notes",notes+(notes.isEmpty()?"":"\n\n")+"النص المستورد من Word:\n"+raw);
+                                doc.put("notes",notes+(notes.isEmpty()?"":"\n\n")+"النص الأصلي المستورد:\n"+raw);
+                                if(pasted!=null)doc.remove("pendingImport");
                                 dirty=true;boolean ok=save();render();
                                 status.setText(ok?"تم الاستيراد محلياً • راجع جميع الحقول":"تعذر الحفظ • لا تغلق الشاشة");
                             }catch(Exception e){status.setText("تعذر إكمال الاستيراد");}
