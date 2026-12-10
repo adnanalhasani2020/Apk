@@ -35,14 +35,14 @@ final class RecordDialog {
 
         LinearLayout panel=box(false);panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         panel.setPadding(dp(14),dp(10),dp(14),dp(6));panel.setBackground(bg(0xfff3f7fa,0));
-        TextView head=label(panel,titles[bucket],21,hues[bucket]);head.setTypeface(null,1);
+        TextView head=label(panel,"السجلات",16,hues[bucket]);head.setTypeface(null,1);
         label(panel,new String[]{"اختر مسودة لمتابعة إدخال البيانات","سجلات هذا الجهاز المؤكدة فقط","اختر دعوى لمراجعتها قبل إعادة المحاولة","راجع النتيجة قبل إعادة الرفع"}[bucket],13,INK);
         
         EditText search=new EditText(host);search.setHint("بحث باسم المدعي أو المدعى عليه");search.setSingleLine(true);
-        search.setSaveEnabled(false);search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);search.setCompoundDrawablePadding(dp(6));search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));panel.addView(search,-1,-2);
+        search.setSaveEnabled(false);search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);search.setCompoundDrawablePadding(dp(6));search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));panel.addView(search,-1,-2);ModernDialog.field(search);
         ScrollView list=new ScrollView(host);LinearLayout cards=box(false);list.addView(cards);
         panel.addView(list,-1,(int)(host.getResources().getDisplayMetrics().heightPixels*.46));
-        AlertDialog dialog=new AlertDialog.Builder(host).setView(panel).setNegativeButton("إغلاق",null).create();
+        AlertDialog dialog=ModernDialog.builder(host,titles[bucket],"البحث وإدارة السجلات المحلية").setView(panel).setNegativeButton("إغلاق",null).create();
         java.util.ArrayList<String[]> data=new java.util.ArrayList<>();
         Runnable draw=()->{
             cards.removeAllViews();String q=Cases.query(search.getText().toString());int count=0;
@@ -56,7 +56,7 @@ final class RecordDialog {
                 label(tile,row[1].isEmpty()?"بدون اسم مدعٍ":row[1],18,hues[bucket]).setTypeface(null,1);
                 label(tile,"المدعى عليه • "+(row[2].isEmpty()?"غير محدد":row[2]),14,INK);
                 label(tile,row[4]+"   •   "+row[0].substring(0,8),12,0xff52657b);
-                tile.setOnClickListener(v->{
+                tile.setFocusable(true);tile.setOnClickListener(v->{
                     dialog.dismiss();
                     if(bucket==3){
                         new AlertDialog.Builder(host).setTitle("تحقق من قائمة الدعاوى أولاً")
@@ -72,7 +72,7 @@ final class RecordDialog {
                     return true;
                 });
             }
-            head.setText(titles[bucket]+"   •   "+count);
+            head.setText("عدد النتائج: "+count);
             if(count==0)label(cards,q.isEmpty()?"لا توجد سجلات في هذه القائمة بعد":"لم نجد اسمًا مطابقًا",15,INK).setGravity(Gravity.CENTER);list.scrollTo(0,0);
         };
         search.addTextChangedListener(new TextWatcher(){
@@ -80,7 +80,7 @@ final class RecordDialog {
             public void onTextChanged(CharSequence s,int a,int b,int n){}
             public void afterTextChanged(Editable s){draw.run();}
         });
-        label(cards,"جارٍ قراءة الأسماء…",15,INK);search.setEnabled(false);dialog.show();
+        label(cards,"جارٍ قراءة الأسماء…",15,INK);search.setEnabled(false);dialog.show();ModernDialog.style(dialog);
         Window window=dialog.getWindow();
         if(window!=null){window.setLayout((int)(host.getResources().getDisplayMetrics().widthPixels*.94),-2);window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
         new Thread(()->{
