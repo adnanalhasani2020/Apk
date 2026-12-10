@@ -19,13 +19,34 @@ import org.json.JSONObject;
 
 final class DraftStore extends SQLiteOpenHelper {
     private static final String ALIAS="drafts_v1";
-    DraftStore(Context c){super(c,"drafts.db",null,2);}
-    public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE drafts (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");createHistory(db);}
+    DraftStore(Context c){super(c,"drafts.db",null,3);}
+    public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE drafts (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");createHistory(db);results(db);}
     private void createHistory(SQLiteDatabase db){
         db.execSQL("CREATE TABLE draft_history (version_id INTEGER PRIMARY KEY AUTOINCREMENT, draft_id TEXT NOT NULL, updated INTEGER NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL)");
         db.execSQL("CREATE INDEX history_draft_idx ON draft_history(draft_id,version_id)");
     }
-    public void onUpgrade(SQLiteDatabase db,int a,int b){if(a==1&&b==2){createHistory(db);return;}throw new IllegalStateException("Migration required");}
+    private void results(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE outcomes (draft_id TEXT PRIMARY KEY, state TEXT NOT NULL, changed INTEGER NOT NULL)");
+    }
+    public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createHistory(db);if(a<3)results(db);}
+    void mark(String id,String state){
+        if(id==null)return;
+        getWritableDatabase().execSQL("INSERT OR REPLACE INTO outcomes SELECT id,?,? FROM drafts WHERE id=?",new Object[]{state,System.currentTimeMillis(),id});
+    }
+    String outcome(String id){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT state FROM outcomes WHERE draft_id=?",new String[]{id})){
+            if(!c.moveToFirst())return "محلية";
+            switch(c.getString(0)){
+                case "saved":return "أكد الموقع حفظ الدعوى";
+                case "failed":return "أبلغ الموقع بفشل الحفظ";
+                case "unknown":return "نتيجة غير مؤكدة • تحقق من الدعاوى";
+                case "filled":return "تمت التعبئة فقط";
+                case "manualYes":return "حفظ مؤكد منك";
+                case "manualNo":return "فشل مؤكد منك";
+                default:return "لم تكتمل التعبئة";
+            }
+        }
+    }
     private SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(ALIAS)) return (SecretKey)ks.getKey(ALIAS,null);
@@ -87,6 +108,7 @@ final class DraftStore extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
             db.delete("draft_history","draft_id=?",new String[]{id});
+            db.delete("outcomes","draft_id=?",new String[]{id});
             db.delete("drafts","id=?",new String[]{id});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}

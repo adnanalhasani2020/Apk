@@ -85,3 +85,28 @@ assert.equal(form("restore",{...local,rows:[1,2,0]}).error,"rows");
 assert.equal(form("restore",{...local,starter:false}).error,"page");
 location.pathname="/login";
 assert.equal(form("offline").error,"auth");
+
+location.pathname="/Lawsuit/Create";
+const plaintiff=fields.find(e=>e.name==="Plaintiffs[0].LitName");
+plaintiff.getAttribute=k=>({"maxlength":"70","minlength":"3","data-val-required":"مطلوب"}[k]);
+const rules=form("offline").fields.find(f=>JSON.parse(f.key)[1]===plaintiff.name).meta;
+assert.equal(rules.max,70);assert.equal(rules.min,3);assert.ok(rules.required);
+let submit,stored,notices=[];
+const oldQuery=document.querySelectorAll;
+document.querySelectorAll=s=>s.startsWith(".alert")?notices:oldQuery(s);
+plaintiff.form={addEventListener:(n,fn)=>{if(n==="submit")submit=fn}};
+const tracker=vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/src/main/assets/forms.js"),"utf8"),
+ {location,document,window:{},sessionStorage:{getItem:()=>stored,removeItem:()=>stored=null,setItem:(k,v)=>stored=v}});
+const token={nonce:"abc"};
+assert.ok(tracker("arm",token).armed);
+notices=[{getClientRects:()=>[1],textContent:"تم حفظ الدعوى بنجاح"}];
+assert.equal(tracker("result",token).state,undefined);
+submit();
+assert.equal(tracker("result",token).state,"unknown");
+notices[0].textContent="تم الحفظ";
+assert.equal(tracker("result",token).state,"unknown");
+notices[0].textContent="فشل حفظ الدعوى";
+assert.equal(tracker("result",token).state,"failed");
+notices[0].textContent="تم تسجيل الدعوى بنجاح";
+assert.equal(tracker("result",token).state,"saved");
+assert.equal(tracker("result",{nonce:"other"}).state,undefined);

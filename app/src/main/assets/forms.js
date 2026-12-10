@@ -5,7 +5,7 @@
   const allowed = new Set(["text","search","tel","email","url","number","date","datetime-local","time","month","week","checkbox","radio","textarea","select-one","select-multiple"]);
   const controls = Array.from(document.querySelectorAll("input,textarea,select"));
   const all = controls.filter(e =>
-    allowed.has(e.type) && !/^(themeRadios|layoutRadios)$/.test(e.name) && !e.disabled && !e.readOnly && e.getClientRects().length &&
+    allowed.has(e.type) && !/^(themeRadios|layoutRadios)$/.test(e.name) && !e.disabled && (!e.readOnly||e.type==="date"||/^(yyyy[-/]mm[-/]dd|dd[-/]mm[-/]yyyy)$/i.test(e.placeholder||"")) && e.getClientRects().length &&
     !/password|passwd|token|csrf|otp|captcha|secret|verification|username|login|رمز.التحقق/i.test([e.id,e.name,e.autocomplete,e.placeholder].join(" ")) &&
     (e.id || e.name));
   const identity = e => JSON.stringify([e.id || "",e.name || "",e.type,e.type === "radio" ? e.value : ""]);
@@ -31,14 +31,84 @@
     const m = /^(Plaintiffs|Defendants|Attachments)\[(\d+)\]\./.exec(e.name);
     return m && m[1]===group ? m[2] : null;
   }).filter(x=>x!==null)).size);
+
+  const lawsuit=rows[0]>0&&rows[1]>0;
+  const rules=e=>{
+    const attr=k=>e.getAttribute?.(k)||"";
+    const limit=(...keys)=>{for(const k of keys){let v=attr(k);if(/^\d+$/.test(v))return Number(v);}return -1};
+    const max=limit("maxlength","data-val-length-max","data-val-maxlength-max");
+    return {max:max>=0?max:/^(Plaintiffs|Defendants)\[\d+\]\.(LitName|JobDet)$/.test(e.name)?70:-1,
+      min:limit("minlength","data-val-length-min","data-val-minlength-min"),
+      required:!!(e.required||attr("data-val-required")||attr("aria-required")==="true"),
+      pattern:e.pattern||attr("data-val-regex-pattern"),low:e.min||attr("data-val-range-min"),high:e.max||attr("data-val-range-max"),
+      hint:e.placeholder||"",email:e.type==="email"||!!attr("data-val-email"),
+      date:e.type==="date"||/^(yyyy[-/]mm[-/]dd|dd[-/]mm[-/]yyyy)$/i.test(e.placeholder||"")};
+  };
+  if(mode==="layout"){
+    if(!lawsuit)return {lawsuit:false};
+    if(!document.getElementById("da-mobile")){
+      let view=document.querySelector('meta[name=viewport]');
+      if(!view){view=document.createElement("meta");view.name="viewport";document.head.appendChild(view);}
+      view.content="width=device-width, initial-scale=1";
+      const style=document.createElement("style");style.id="da-mobile";
+      style.textContent='@media(max-width:1100px){.da-wrap{min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-wrap:anywhere;white-space:normal!important}.da-panel,.da-panel>tbody,.da-panel>thead,.da-panel>tfoot,.da-line,.da-line>td,.da-line>th,.da-stack{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;white-space:normal!important;height:auto!important;float:none!important;margin-inline:0!important}.da-panel{direction:rtl}.da-line{padding-block:6px;border-bottom:1px solid #dae5ea}.da-line>td,.da-line>th{padding:4px 6px!important;text-align:start!important}.da-wrap :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,.select2-container,.note-editor){width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;font-size:16px!important}.da-wrap .input-group{flex-wrap:wrap!important}.da-wrap .input-group>input{flex:1 1 50%!important}.da-meter{display:block;direction:rtl;font-size:13px;color:#006c63;padding:4px 0;white-space:normal}}';
+      document.head.appendChild(style);
+      const fit=()=>{
+        for(const e of document.querySelectorAll('form input:not([type=hidden]),form textarea,form select,form [contenteditable=true]')){
+          if(!e.getClientRects().length||e.closest('[hidden],.modal,.dropdown-menu'))continue;
+          for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){
+            p.classList.add("da-wrap");
+            if(p.tagName==="TABLE")p.classList.add("da-panel");
+            if(p.tagName==="TR")p.classList.add("da-line");
+            if(p.matches(".row,.form-group,.d-flex")&&!p.matches(".input-group,.note-toolbar"))p.classList.add("da-stack");
+          }
+          if(e.dataset.daReady||!["text","tel","email","textarea","search"].includes(e.type))continue;
+          e.dataset.daReady="1";
+          const meter=document.createElement("small");meter.className="da-meter";
+          (e.closest(".input-group")||e).after(meter);
+          const update=()=>{
+            const r=rules(e),n=e.value.length;
+            const msg="المكتوب "+n+(r.max>=0?" • المتبقي "+(r.max-n):"")+(r.min>n?" • ينقص "+(r.min-n):"")+(r.required&&!n?" • مطلوب":"");
+            if(meter.textContent!==msg)meter.textContent=msg;
+          };
+          e.addEventListener("input",update);e.addEventListener("change",update);update();
+        }
+      };
+      fit();
+      new MutationObserver(ms=>{if(ms.some(m=>Array.from(m.addedNodes).some(n=>n.nodeType===1)))fit()}).observe(document.body,{childList:true,subtree:true});
+    }
+    return {lawsuit:true,path:location.pathname};
+  }
+  const stateKey="da-submit-v7";
+  const alerts=()=>Array.from(document.querySelectorAll('.alert-success,.alert-danger,.toast-message,.swal2-title,.swal2-html-container,.validation-summary-errors,[role=alert]')).filter(e=>e.getClientRects().length);
+  if(mode==="arm"&&lawsuit){
+    const form=fields.find(e=>e.name==="Plaintiffs[0].LitName")?.form;
+    if(!form)return {error:"form"};
+    sessionStorage.removeItem(stateKey);
+    if(window.daListener)form.removeEventListener("submit",window.daListener,true);
+    window.daListener=()=>{
+      window.daPrior=new Map(alerts().map(e=>[e,e.textContent]));
+      sessionStorage.setItem(stateKey,JSON.stringify({nonce:payload.nonce,at:Date.now()}));
+    };
+    form.addEventListener("submit",window.daListener,true);
+    return {armed:true};
+  }
+  if(mode==="result"){
+    const a=JSON.parse(sessionStorage.getItem(stateKey)||"null");
+    if(!a||a.nonce!==payload.nonce||Date.now()-a.at>120000)return {};
+    const messages=alerts().filter(e=>window.daPrior?.get(e)!==e.textContent).map(e=>e.textContent.trim().replace(/\s+/g," "));
+    const failed=messages.some(t=>/^(?:فشل|تعذر|لم يتم|حدث خطأ أثناء) (?:في )?(?:حفظ|تسجيل|إضافة|إنشاء) (?:بيانات )?الدعوى/.test(t));
+    const saved=messages.some(t=>/^تم (?:حفظ|إضافة|تسجيل|إنشاء) (?:بيانات )?الدعوى(?: الجديدة)? بنجاح(?:[.!، ]|$)/.test(t));
+    return {state:failed&&!saved?"failed":saved&&!failed?"saved":"unknown"};
+  }
   const read = e => e.type==="checkbox"||e.type==="radio" ? e.checked :
     e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value;
   const matched = (f,el) => el && el.isConnected &&
     JSON.stringify(richMap.has(f.key)?el.innerText:read(el))===JSON.stringify(f.value);
   if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), richEditors:rich.map(e=>({key:editorKey(e),type:"plain-text-editor"})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:editors.length-rich.length, frames:document.querySelectorAll('iframe').length}};
   if (mode === "capture" || mode === "offline") return {page,rows,fields:fields.map(e=>({
-    key:identity(e),value:read(e),meta:mode==="offline"?{label:String(e.labels?.[0]?.textContent||e.placeholder||e.name||e.id).trim().slice(0,100),options:e.type==="select-one"?Array.from(e.options).filter(o=>!o.disabled||o.value===e.value).map(o=>[o.value,o.text]):undefined}:undefined
-  })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText,meta:mode==="offline"?{label:JSON.parse(editorKey(e))[1]}:undefined})))};
+    key:identity(e),value:read(e),meta:mode==="offline"?{...rules(e),label:String(e.labels?.[0]?.textContent||e.placeholder||e.name||e.id).trim().slice(0,100),options:e.type.startsWith("select-")?Array.from(e.options).filter(o=>!o.disabled||o.selected||o.value===e.value).map(o=>[o.value,o.text]):undefined}:undefined
+  })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText,meta:mode==="offline"?{...rules(e),label:JSON.parse(editorKey(e))[1]}:undefined})))};
   if (["restore","parents","verify"].includes(mode)) {
     if(payload && payload.starter && payload.page==="local"){
       if(!fields.some(e=>e.name==="Plaintiffs[0].LitName")||!fields.some(e=>e.name==="Defendants[0].LitName"))return {error:"page"};

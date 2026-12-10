@@ -56,7 +56,7 @@ public final class OfflineActivity extends Activity {
         action(top,"حفظ الآن",true,()->{dirty=true;save();});root.addView(top,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout foot=box(true);action(foot,"فتح موقع الوزارة",true,()->{
+        LinearLayout foot=box(true);action(foot,"فتح موقع الوزارة وتعبئة البيانات",true,()->{
             if(!save())return;
             Intent i=new Intent(this,MainActivity.class);
             if(doc.optBoolean("offline"))i.putExtra("page",doc.optString("page"));
@@ -65,6 +65,10 @@ public final class OfflineActivity extends Activity {
         });root.addView(foot,-1,-2);setContentView(root);
         String last=getSharedPreferences("editor",0).getString("last",null);
         if(last==null||!open(last))fresh();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(id!=null&&!dirty)status.setText("على الجهاز • "+store.outcome(id));
     }
     private boolean hasText(){
         JSONArray a=doc.optJSONArray("fields");
@@ -100,7 +104,7 @@ public final class OfflineActivity extends Activity {
         String[] labels={"الاسم الكامل","العمل","رقم الهاتف","العنوان","البريد الإلكتروني"};
         for(int i=0;i<names.length;i++){
             String key=new JSONArray().put("").put(prefix+names[i]).put("text").put("").toString();
-            doc.getJSONArray("fields").put(new JSONObject().put("key",key).put("value","").put("meta",new JSONObject().put("label",labels[i])));
+            doc.getJSONArray("fields").put(new JSONObject().put("key",key).put("value","").put("meta",new JSONObject().put("label",labels[i]).put("max",i<2?70:-1).put("required",true)));
         }
         rows.put(group,n+1);
     }
@@ -118,7 +122,7 @@ public final class OfflineActivity extends Activity {
         String[] labels=new String[entries.size()];
         for(int i=0;i<labels.length;i++){
             DraftStore.Entry e=entries.get(i);
-            labels[i]=java.text.DateFormat.getDateTimeInstance().format(new Date(e.updated))+"  •  "+e.id.substring(0,8);
+            labels[i]=java.text.DateFormat.getDateTimeInstance().format(new Date(e.updated))+"  •  "+e.id.substring(0,8)+" • "+store.outcome(e.id);
         }
         if(labels.length==0){status.setText("لا توجد مسودات بعد");return;}
         new AlertDialog.Builder(this).setTitle("مسودات الجهاز").setItems(labels,(dialog,index)->{
@@ -148,7 +152,7 @@ public final class OfflineActivity extends Activity {
     private void render()throws Exception{
         body.removeAllViews();scroll.scrollTo(0,0);
         boolean starter=doc.optBoolean("starter");
-        status.setText((starter?"نموذج أساسي":"نسخة من الموقع")+"  •  يعمل دون إنترنت");
+        status.setText((starter?"نموذج أساسي":"نسخة من الموقع")+"  •  "+store.outcome(id));
         label(body,starter?"أدخل بيانات الأطراف الآن. لبقية الحقول افتح نموذج إنشاء دعوى في الموقع واختر «نسخ للتحرير».":"راجع القوائم المرتبطة في الموقع بعد الاتصال. أعد إرفاق الملفات يدوياً.",14,INK);
         JSONArray fields=doc.getJSONArray("fields");String section="";LinearLayout c=null;
         for(int i=0;i<fields.length();i++){
@@ -160,7 +164,7 @@ public final class OfflineActivity extends Activity {
             if(!section.equals(next)){section=next;c=card(section);}
             JSONObject meta=field.getJSONObject("meta");
             String title=meta.optString("label");if(title.equals("lawsDetlsEditor"))title="تفاصيل الدعوى";if(title.equals("lawsResEditor"))title="أسباب الدعوى";if(title.equals("plaReqEditor"))title="طلبات المدعي";if(title.isEmpty())title=name;
-            label(c,title,15,INK);
+            label(c,title+(meta.optBoolean("required")?" *":""),15,INK);
             if(type.equals("select-one")){
                 JSONArray options=meta.optJSONArray("options");Button pick=new Button(this);
                 pick.setBackground(bg(LIGHT,0));pick.setTextColor(TEAL);pick.setText("اختر من القائمة");
@@ -176,7 +180,35 @@ public final class OfflineActivity extends Activity {
                 CheckBox cb=new CheckBox(this);cb.setChecked(field.optBoolean("value"));cb.setText("تحديد");
                 cb.setOnCheckedChangeListener((b,on)->change(field,"value",on));c.addView(cb);
             }else if(type.equals("radio")||type.equals("select-multiple")){
-                label(c,"راجع الاختيار في الموقع • "+field.optString("value"),14,TEAL);
+                if(type.equals("radio")){
+                    RadioButton radio=new RadioButton(this);radio.setText(title);radio.setChecked(field.optBoolean("value"));c.addView(radio);
+                    radio.setOnClickListener(v->{
+                        try{
+                            for(int j=0;j<fields.length();j++){
+                                JSONObject other=fields.getJSONObject(j);JSONArray parts=new JSONArray(other.getString("key"));
+                                if("radio".equals(parts.optString(2))&&!name.isEmpty()&&name.equals(parts.optString(1)))other.put("value",false);
+                            }
+                            change(field,"value",true);int y=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,y));
+                        }catch(Exception ex){status.setText("راجع الاختيار في الموقع");}
+                    });
+                }else{
+                    JSONArray options=meta.getJSONArray("options");
+                    for(int j=0;j<options.length();j++){
+                        JSONArray opt=options.getJSONArray(j);String value=opt.getString(0);
+                        CheckBox check=new CheckBox(this);check.setText(opt.optString(1));
+                        JSONArray values=field.getJSONArray("value");
+                        for(int k=0;k<values.length();k++)if(value.equals(values.optString(k)))check.setChecked(true);
+                        check.setOnCheckedChangeListener((b,on)->{
+                            JSONArray result=new JSONArray(),old=field.optJSONArray("value");
+                            for(int k=0;k<options.length();k++){
+                                String x=options.optJSONArray(k).optString(0);boolean selected=false;
+                                for(int h=0;h<old.length();h++)if(x.equals(old.optString(h)))selected=true;
+                                if(x.equals(value)?on:selected)result.put(x);
+                            }
+                            change(field,"value",result);
+                        });c.addView(check);
+                    }
+                }
             }else input(c,field,"value",name,type);
         }
         if(starter){
@@ -201,10 +233,56 @@ public final class OfflineActivity extends Activity {
         else e.setSingleLine(true);
         if(name.endsWith("LitPhone")||type.equals("tel"))e.setInputType(InputType.TYPE_CLASS_PHONE);
         if(name.endsWith("LitEmail")||type.equals("email"))e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        e.setText(f.optString(key,""));e.addTextChangedListener(new TextWatcher(){
+        JSONObject rules=f.optJSONObject("meta");
+        if(rules==null)rules=new JSONObject();
+        final JSONObject r=rules;
+        int max=r.optInt("max",-1),min=r.optInt("min",-1);
+        e.setHint(r.optString("hint",""));
+        e.setText(f.optString(key,""));
+        if(max>=0)e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        c.addView(e,-1,-2);
+        TextView hint=label(c,"",13,TEAL);
+        Runnable update=()->{
+            String v=e.getText().toString();int n=v.length();
+            String err="";
+            if(r.optBoolean("required")&&v.trim().isEmpty())err="مطلوب";
+            else if(n>0&&n<min)err="ينقص "+(min-n);
+            else if(max>=0&&n>max)err="تجاوز الحد";
+            else if(n>0&&(r.optBoolean("email")||name.endsWith("LitEmail"))&&!android.util.Patterns.EMAIL_ADDRESS.matcher(v).matches())err="تحقق من البريد";
+            if(type.equals("number")&&n>0){
+                try{
+                    double x=Double.parseDouble(v);
+                    if(x<r.optDouble("low",Double.NEGATIVE_INFINITY)||x>r.optDouble("high",Double.POSITIVE_INFINITY))err="خارج النطاق";
+                }catch(Exception ex){err="أدخل رقماً";}
+            }
+            hint.setText("المكتوب "+n+(max>=0?"   •   المتبقي "+(max-n):"")+(err.isEmpty()?"":"   •   "+err));
+            hint.setTextColor(err.isEmpty()?TEAL:0xffaf3232);
+        };
+        update.run();
+        e.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int n){}
             public void onTextChanged(CharSequence s,int a,int b,int n){}
-            public void afterTextChanged(Editable s){change(f,key,s.toString());}
-        });c.addView(e,-1,-2);
+            public void afterTextChanged(Editable s){update.run();change(f,key,s.toString());}
+        });
+        if(type.equals("date")||r.optBoolean("date")){
+            String mask=r.optString("hint","").toLowerCase(Locale.US);
+            String sep=mask.contains("/")?"/":"-";
+            String format=type.equals("date")?"yyyy-MM-dd":mask.startsWith("dd")?"dd"+sep+"MM"+sep+"yyyy":"yyyy"+sep+"MM"+sep+"dd";
+            java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat(format,Locale.US);
+            fmt.setLenient(false);
+            Runnable pick=()->{
+                Calendar cal=Calendar.getInstance();
+                try{cal.setTime(fmt.parse(e.getText().toString()));}catch(Exception ignored){}
+                DatePickerDialog dialog=new DatePickerDialog(this,(view,y,m,d)->{
+                    cal.set(y,m,d);e.setText(fmt.format(cal.getTime()));
+                },cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH));
+                try{dialog.getDatePicker().setMinDate(fmt.parse(r.optString("low")).getTime());}catch(Exception ignored){}
+                try{dialog.getDatePicker().setMaxDate(fmt.parse(r.optString("high")).getTime());}catch(Exception ignored){}
+                dialog.show();
+            };
+            e.setFocusable(false);e.setOnClickListener(v->pick.run());
+            LinearLayout row=box(true);c.addView(row,-1,-2);
+            action(row,"📅  اختيار التاريخ",false,pick);action(row,"مسح",false,()->e.setText(""));
+        }
     }
 }
