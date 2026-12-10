@@ -1,7 +1,7 @@
 name: Android debug
 on:
   push:
-    branches: [main, fix/arabic-tables-v10, feature/embedded-qwen-v11, feature/organized-ui-v12]
+    branches: [main, fix/arabic-tables-v10, feature/embedded-qwen-v11, feature/organized-ui-v12, feature/redesigned-ui-v13]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,5 +30,5 @@ jobs:
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: draft-assistant-debug
+          name: draft-assistant-v13-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk

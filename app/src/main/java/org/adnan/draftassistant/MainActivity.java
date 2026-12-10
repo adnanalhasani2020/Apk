@@ -244,6 +244,8 @@ public final class MainActivity extends Activity {
             script=new String(out.toByteArray(),StandardCharsets.UTF_8);
         }catch(Exception e){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        getWindow().setStatusBarColor(0xff15344b);
+        root.addView(ModernDialog.header(this,"بوابة الوزارة • V13","اتصال مباشر بالنموذج الرسمي"),-1,-2);
         status=new TextView(this);status.setBackgroundColor(0xff15344b);status.setTextColor(0xffffffff);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}

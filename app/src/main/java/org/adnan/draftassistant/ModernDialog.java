@@ -23,8 +23,8 @@ final class ModernDialog {
     }
     static LinearLayout header(Context c,String title,String subtitle){
         LinearLayout h=column(c);h.setPadding(dp(c,20),dp(c,19),dp(c,20),dp(c,17));
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TR_BL,new int[]{INK,0xff24566a});g.setCornerRadii(new float[]{dp(c,24),dp(c,24),dp(c,24),dp(c,24),0,0,0,0});h.setBackground(g);
-        TextView tag=text(c,"مساعد الدعاوى",11,0xffa4e1d5,true);h.addView(tag);
+        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TR_BL,new int[]{0xff102b42,0xff00796d});g.setCornerRadii(new float[]{dp(c,24),dp(c,24),dp(c,24),dp(c,24),0,0,0,0});h.setBackground(g);
+        TextView tag=text(c,"مساعد الدعاوى • V13",11,0xffa4e1d5,true);h.addView(tag);
         TextView t=text(c,title,22,Color.WHITE,true);t.setPadding(0,dp(c,6),0,0);h.addView(t);
         if(subtitle!=null&&!subtitle.isEmpty()){TextView sub=text(c,subtitle,13,0xffd7e8ed,false);sub.setPadding(0,dp(c,5),0,0);h.addView(sub);}
         return h;
@@ -64,8 +64,8 @@ final class ModernDialog {
         for(int i=0;i<names.length;i++){
             final int index=i;
             LinearLayout row=new LinearLayout(a);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(a,12),dp(a,12),dp(a,12),dp(a,12));row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2200796d),shape(a,0xfff8fbfc,BORDER,16),null));
-            TextView icon=text(a,icons[i],21,TEAL,true);icon.setGravity(Gravity.CENTER);icon.setBackground(shape(a,PALE,0,13));row.addView(icon,dp(a,46),dp(a,46));
+            row.setPadding(dp(a,12),dp(a,12),dp(a,12),dp(a,12));row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2200796d),shape(a,0xffffffff,0xffc7d9df,20),null));
+            TextView icon=text(a,icons[i],21,TEAL,true);icon.setGravity(Gravity.CENTER);icon.setTextColor(Color.WHITE);icon.setBackground(shape(a,TEAL,0,16));row.addView(icon,dp(a,46),dp(a,46));
             LinearLayout copy=column(a);copy.setPadding(dp(a,11),0,dp(a,11),0);copy.addView(text(a,names[i],16,INK,true));copy.addView(text(a,descriptions[i],12,MUTED,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
             TextView arrow=text(a,"‹",24,TEAL,true);row.addView(arrow,dp(a,18),-2);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(a,9);panel.addView(row,lp);

@@ -40,29 +40,39 @@ public final class OfflineActivity extends Activity {
         b.setOnClickListener(v->task.run());
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(5),dp(3),dp(5));l.addView(b,p);
     }
+    private void tile(LinearLayout row,String symbol,String title,String description,int color,Runnable task){
+        LinearLayout tile=box(false);tile.setPadding(dp(10),dp(10),dp(10),dp(10));
+        tile.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x2200796d),bg(0xffffffff,0xffd5e3e9),null));
+        TextView mark=ModernDialog.text(this,symbol,20,0xffffffff,true);mark.setGravity(Gravity.CENTER);mark.setBackground(bg(color,0));tile.addView(mark,dp(32),dp(32));
+        label(tile,title,16,INK).setTypeface(null,1);label(tile,description,11,0xff526779);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,p);
+        tile.setFocusable(true);tile.setOnClickListener(v->task.run());
+    }
     private LinearLayout card(String title){
         LinearLayout c=box(false);c.setPadding(dp(14),dp(8),dp(14),dp(16));c.setBackground(bg(0xffffffff,0xffdce6ec));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);body.addView(c,p);
-        TextView heading=label(c,title,19,TEAL);heading.setTypeface(null,1);View line=new View(this);line.setBackgroundColor(0xffe3ecef);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.bottomMargin=dp(6);c.addView(line,lp);return c;
+        TextView heading=label(c,title,19,TEAL);heading.setTypeface(null,1);heading.setBackground(bg(LIGHT,0));View line=new View(this);line.setBackgroundColor(0xffe3ecef);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.bottomMargin=dp(6);c.addView(line,lp);return c;
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);store=new DraftStore(this);
         getWindow().setStatusBarColor(INK);
         LinearLayout root=box(false);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xfff3f7fa);
         LinearLayout header=box(false);header.setBackgroundColor(INK);header.setPadding(dp(14),dp(6),dp(14),dp(10));
-        label(header,"تحرير الدعوى",23,0xffffffff).setTypeface(null,1);
+        label(header,"مساعد الدعاوى • V13",23,0xffffffff).setTypeface(null,1);
+        label(header,"مساحة العمل • تحرير وإدارة القضايا",13,0xffc0e7e0);
         status=label(header,"",14,0xffa6eee1);root.addView(header,-1,-2);
-        LinearLayout toolbar=box(false);toolbar.setPadding(dp(12),dp(6),dp(12),dp(6));toolbar.setBackgroundColor(0xffffffff);
-        LinearLayout top=box(true);action(top,"＋ جديد",false,this::newCase);
-        action(top,"استيراد",false,this::importMenu);
-        action(top,"حفظ",true,()->{if(!store.locked(id)){dirty=true;save();}});toolbar.addView(top,-1,-2);
+        LinearLayout toolbar=box(false);toolbar.setPadding(dp(12),dp(8),dp(12),dp(8));toolbar.setBackgroundColor(0xfff3f7fa);
+        LinearLayout top=box(true);
+        tile(top,"＋","دعوى جديدة","بدء التحرير",0xff00796d,this::newCase);
+        tile(top,"⇩","استيراد النص","Word / لصق",0xff315b9b,this::importMenu);
+        toolbar.addView(top,-1,-2);
         LinearLayout nav=box(true);
-        action(nav,"سجل الدعاوى",false,this::libraryMenu);
-        action(nav,"الأدوات والإعدادات",false,this::toolsMenu);
+        tile(nav,"≡","سجل الدعاوى","مسودات ومحفوظات",0xff73529d,this::libraryMenu);
+        tile(nav,"⚙","الإعدادات","الموقع والذكاء",0xff426579,this::toolsMenu);
         toolbar.addView(nav,-1,-2);root.addView(toolbar,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
+        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"حفظ محلي",false,()->{if(!store.locked(id)){dirty=true;save();}});action(foot,"فتح نموذج الوزارة",true,()->{
             if(!save())return;
             try{
                 if(store.locked(id)||store.duplicate(doc)){status.setText("توقف الرفع • راجع المحفوظات أو نتيجة الدعوى");return;}

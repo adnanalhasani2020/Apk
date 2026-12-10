@@ -49,11 +49,11 @@ final class RecordDialog {
             for(String[] row:data){
                 if(!Cases.query(row[1]+" "+row[2]).contains(q))continue;
                 count++;LinearLayout tile=box(false);tile.setPadding(dp(10),dp(4),dp(10),dp(9));
-                tile.setBackground(bg(0xffffffff,0xffdfe8ef));
+                tile.setBackground(bg(0xffffffff,hues[bucket]));
                 TextView badge=label(tile,new String[]{"مسودة","مرفوعة","فشل الحفظ","بانتظار التحقق"}[bucket]+"   •   "+row[3],12,hues[bucket]);
                 badge.setBackground(bg(new int[]{0xffeaf1ff,0xffdcf5ed,0xffffeeee,0xfffff3d9}[bucket],0));badge.setPadding(dp(9),dp(4),dp(9),dp(4));
                 LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(10);cards.addView(tile,p);
-                label(tile,row[1].isEmpty()?"بدون اسم مدعٍ":row[1],18,hues[bucket]).setTypeface(null,1);
+                label(tile,row[1].isEmpty()?"بدون اسم مدعٍ":row[1],21,INK).setTypeface(null,1);
                 label(tile,"المدعى عليه • "+(row[2].isEmpty()?"غير محدد":row[2]),14,INK);
                 label(tile,row[4]+"   •   "+row[0].substring(0,8),12,0xff52657b);
                 tile.setFocusable(true);tile.setOnClickListener(v->{
