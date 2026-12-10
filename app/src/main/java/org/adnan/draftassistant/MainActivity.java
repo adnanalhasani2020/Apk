@@ -27,7 +27,44 @@ public final class MainActivity extends Activity {
     private String script, activeId, activeUrl, lastSaved;
     private long generation;
     private boolean busy, resumed, ready;
-    private boolean pageFailed;
+    private boolean pageFailed, blockedResource;
+    private String loadingUrl=HOME;
+    private ScrollView recovery;
+    private TextView explanation;
+
+    private static boolean sameDocument(String a,String b){
+        return b!=null && Uri.parse(a).buildUpon().fragment(null).build().equals(
+            Uri.parse(b).buildUpon().fragment(null).build());
+    }
+
+    private void openBrowser(){
+        try{
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(HOME))
+                .addCategory(android.content.Intent.CATEGORY_BROWSABLE));
+        }catch(android.content.ActivityNotFoundException | SecurityException ex){
+            note("تعذر فتح المتصفح. افتح "+HOME+" يدوياً");
+        }
+    }
+
+    private void addRecovery(LinearLayout root){
+        recovery=new ScrollView(this);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        panel.setPadding(pad,pad,pad,pad);
+        explanation=new TextView(this);
+        explanation.setTextSize(17);
+        explanation.setTextIsSelectable(true);
+        panel.addView(explanation);
+        panel.addView(button("إعادة المحاولة من الرئيسية",()->web.loadUrl(HOME)));
+        panel.addView(button("فتح الموقع في المتصفح",this::openBrowser));
+        TextView hint=new TextView(this);
+        hint.setText("الحفظ التلقائي للمسودات يعمل داخل التطبيق فقط. إذا ظهر تحذير أمان في المتصفح فلا تدخل بياناتك.");
+        panel.addView(hint);
+        recovery.addView(panel);
+        recovery.setVisibility(android.view.View.GONE);
+        root.addView(recovery,new LinearLayout.LayoutParams(-1,0,1));
+    }
     private android.widget.ProgressBar progress;
     private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -66,7 +103,7 @@ public final class MainActivity extends Activity {
         scroll.addView(bar,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
-        web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -88,20 +125,37 @@ public final class MainActivity extends Activity {
                 failPage("تم منع تحويل خارج عنوان الموقع الموثوق");return true;
             }
             @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){
-                disarm();ready=false;pageFailed=false;
+                disarm();ready=false;pageFailed=false;blockedResource=false;
+                loadingUrl=u;
+                recovery.setVisibility(android.view.View.GONE);
+                w.setVisibility(android.view.View.VISIBLE);
                 if(!trusted(u)){w.stopLoading();failPage("عنوان غير مسموح");return;}
                 progress.setVisibility(android.view.View.VISIBLE);note("جارٍ فتح الموقع...");
             }
             @Override public void onPageFinished(WebView w,String u){
                 progress.setVisibility(android.view.View.GONE);
                 if(pageFailed)return;
-                ready=trusted(u);note(ready?"تم تحميل الصفحة؛ اختر نموذج الدعوى":"عنوان غير مسموح");
+                ready=trusted(u);
+                if(ready&&blockedResource){note("حُجب مورد غير موثوق. راجع اكتمال النموذج");return;}
+                note(ready?"تم تحميل الصفحة؛ اختر نموذج الدعوى":"عنوان غير مسموح");
             }
             @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){
-                h.cancel();failPage("خطأ شهادة HTTPS (رمز "+e.getPrimaryError()+")؛ لم يتم تجاوز الحماية");
+                h.cancel();
+                String failed=e.getUrl();
+                if(failed!=null && !sameDocument(failed,loadingUrl) && !sameDocument(failed,w.getUrl())){
+                    blockedResource=true;
+                    if(!pageFailed)note("حُجب مورد غير موثوق. راجع اكتمال النموذج");
+                    return;
+                }
+                String reason=e.getPrimaryError()==android.net.http.SslError.SSL_UNTRUSTED
+                    ?"تعذر التحقق من الجهة المصدرة لشهادة الموقع":"تعذر التحقق من شهادة الموقع";
+                failPage(reason+" (رمز "+e.getPrimaryError()+")");
+                String issuer=e.getCertificate()==null||e.getCertificate().getIssuedBy()==null?"":e.getCertificate().getIssuedBy().getDName();
+                explanation.append("\n\nالجهة المصدرة كما وردت في الشهادة\n"+issuer+
+                    "\n\nتحقق من ضبط الوقت تلقائياً وجرّب شبكة أخرى. إذا استمر الخطأ أرسل صورة هذه الشاشة للدعم.");
             }
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame())failPage("تعذر فتح الصفحة: "+e.getErrorCode()+" — "+e.getDescription());
+                if(r.isForMainFrame()&&!pageFailed)failPage("تعذر فتح الصفحة: "+e.getErrorCode()+" — "+e.getDescription());
             }
             @Override public void onReceivedHttpError(WebView w,WebResourceRequest r,WebResourceResponse e){
                 if(r.isForMainFrame())failPage("خطأ استجابة الخادم HTTP "+e.getStatusCode());
@@ -112,6 +166,10 @@ public final class MainActivity extends Activity {
     private void failPage(String message){
         pageFailed=true;ready=false;disarm();
         progress.setVisibility(android.view.View.GONE);
+        web.setVisibility(android.view.View.GONE);
+        explanation.setText(message+"\n"+HOME);
+        recovery.setVisibility(android.view.View.VISIBLE);
+        recovery.scrollTo(0,0);
         note(message);
     }
     private boolean usable(){return ready&&trusted(web.getUrl());}
