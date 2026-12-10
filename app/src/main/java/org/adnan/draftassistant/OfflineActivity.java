@@ -216,6 +216,15 @@ public final class OfflineActivity extends Activity {
     }
     private void analyzeWord(android.net.Uri uri,String pasted,int mode,String secret,String model){
         final String target=id;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean(false);
+        final ProgressDialog progress=new ProgressDialog(this);
+        progress.setTitle("تحليل الدعوى");
+        progress.setMessage("تهيئة المحرك…");
+        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        progress.setMax(100);
+        progress.setCancelable(false);
+        progress.setButton(DialogInterface.BUTTON_NEGATIVE,"إلغاء",(d,w)->{cancelled.set(true);status.setText("أُلغي التحليل • لم تُعدّل الحقول");});
+        if(mode==3)progress.show();
         status.setText(mode==2?"جارٍ التحليل عبر Gemini":"جارٍ تحليل النص محلياً");
         new Thread(()->{
             try{
@@ -225,9 +234,10 @@ public final class OfflineActivity extends Activity {
                 java.io.File modelDir=getExternalFilesDir("models");
                 java.io.File localFile=modelDir==null?null:new java.io.File(modelDir,"Qwen3-0.6B-Q4_K_M.gguf");
                 if(mode==3&&(localFile==null||!validModel(localFile,0)))throw new java.io.IOException("Download model first");
-                java.util.Map<String,String> sections=mode==3?LocalInference.analyze(localFile,raw):AnalysisEngine.analyze(raw,mode,secret,model);
+                java.util.Map<String,String> sections=mode==3?LocalInference.analyze(localFile,raw,cancelled,(done,total)->runOnUiThread(()->{if(!isDestroyed()&&!cancelled.get()){progress.setProgress(total==0?0:done*100/total);progress.setMessage("الأجزاء المكتملة: "+done+" / "+total);}})):AnalysisEngine.analyze(raw,mode,secret,model);
                 runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
+                    if(!isDestroyed()&&progress.isShowing())progress.dismiss();
+                    if(cancelled.get()||isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
                     StringBuilder summary=new StringBuilder("سيتم ملء الحقول الفارغة فقط بالقيم المستخرجة. تحقق من كل حقل قبل الاعتماد. النص الكامل سيبقى في الملاحظات المحلية للمراجعة. لن تُرسل البيانات إلى الوزارة.\n\n");
                     for(java.util.Map.Entry<String,String> e:sections.entrySet()){
                         String v=e.getValue();summary.append(v.length()>140?v.substring(0,140)+"…":v).append("\n\n");
@@ -266,7 +276,7 @@ public final class OfflineActivity extends Activity {
                             }catch(Exception e){status.setText("تعذر إكمال الاستيراد");}
                         }).show();
                 });
-            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("تعذر التحليل • تحقق من الملف وإعدادات المحرك أو اختر التحليل البرمجي");});}
+            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){if(progress.isShowing())progress.dismiss();if(!cancelled.get())status.setText("تعذر التحليل • تحقق من الملف وإعدادات المحرك أو اختر التحليل البرمجي");}});}
         }).start();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
