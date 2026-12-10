@@ -3,8 +3,9 @@
   if (location.protocol !== "https:" || location.hostname !== "judg.moj.gov.ye" || location.port !== "8065") return {error:"origin"};
   if (document.querySelector('input[type=password]') || /login|register|signin|usersTbs\/create/i.test(location.pathname)) return {error:"auth"};
   const allowed = new Set(["text","search","tel","email","url","number","date","datetime-local","time","month","week","checkbox","radio","textarea","select-one","select-multiple"]);
-  const all = Array.from(document.querySelectorAll("input,textarea,select")).filter(e =>
-    allowed.has(e.type) && !e.disabled && !e.readOnly && e.getClientRects().length &&
+  const controls = Array.from(document.querySelectorAll("input,textarea,select"));
+  const all = controls.filter(e =>
+    allowed.has(e.type) && !/^(themeRadios|layoutRadios)$/.test(e.name) && !e.disabled && !e.readOnly && e.getClientRects().length &&
     !/password|passwd|token|csrf|otp|captcha|secret|verification|username|login|رمز.التحقق/i.test([e.id,e.name,e.autocomplete,e.placeholder].join(" ")) &&
     (e.id || e.name));
   const identity = e => JSON.stringify([e.id || "",e.name || "",e.type,e.type === "radio" ? e.value : ""]);
@@ -25,16 +26,45 @@
   const rich = editors.filter(e => editorKey(e) && editors.filter(x=>editorKey(x)===editorKey(e)).length===1);
   const richMap = new Map(rich.map(e=>[editorKey(e),e]));
   const page = location.pathname + location.search;
+  const groups = ["Plaintiffs","Defendants","Attachments"];
+  const rows = groups.map(group => new Set(fields.map(e => {
+    const m = /^(Plaintiffs|Defendants|Attachments)\[(\d+)\]\./.exec(e.name);
+    return m && m[1]===group ? m[2] : null;
+  }).filter(x=>x!==null)).size);
+  const read = e => e.type==="checkbox"||e.type==="radio" ? e.checked :
+    e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value;
+  const matched = (f,el) => el && el.isConnected &&
+    JSON.stringify(richMap.has(f.key)?el.innerText:read(el))===JSON.stringify(f.value);
   if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), richEditors:rich.map(e=>({key:editorKey(e),type:"plain-text-editor"})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:editors.length-rich.length, frames:document.querySelectorAll('iframe').length}};
-  if (mode === "capture") return {page,fields:fields.map(e=>({
-    key:identity(e),value:e.type==="checkbox"||e.type==="radio" ? e.checked : e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value
+  if (mode === "capture") return {page,rows,fields:fields.map(e=>({
+    key:identity(e),value:read(e)
   })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText})))};
-  if (mode === "restore") {
+  if (["restore","parents","verify"].includes(mode)) {
     if (!payload || payload.page !== page) return {error:"page"};
     const map = new Map(fields.map(e=>[identity(e),e]));
+    // Dependent selects may be disabled while their parent is loading.
+    if(mode==="parents")for(const e of controls){
+      if(e.disabled && e.tagName==="SELECT" && ["Lawsuit.Side1No","Lawsuit.Side2No"].includes(e.name)
+        && !map.has(identity(e)))map.set(identity(e),e);
+    }
+    if (Array.isArray(payload.rows) && payload.rows.some((n,i)=>n!==rows[i])) return {error:"rows",rows};
     if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || (!map.has(f.key) && !richMap.has(f.key)))) return {error:"schema_changed"};
+    if(mode==="verify"){
+      const restored=payload.fields.filter(f=>matched(f,map.get(f.key)||richMap.get(f.key))).length;
+      return {restored,skipped:payload.fields.length-restored};
+    }
     let restored=0, skipped=0;
-    for (const f of payload.fields) {
+    const rank=f=>{
+      const e=map.get(f.key);
+      if(!e || e.tagName!=="SELECT")return 4;
+      const pos=["Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"].indexOf(e.name);
+      return pos<0 ? 3 : pos;
+    };
+    for (const f of payload.fields.slice().sort((a,b)=>rank(a)-rank(b))) {
+      if(mode==="parents" && rank(f)>2)continue;
+      if(mode==="parents" && map.get(f.key).disabled)return {pending:true};
+      if(matched(f,map.get(f.key)||richMap.get(f.key))){restored++;continue;}
+      if(mode==="parents" && skipped)break;
       if (richMap.has(f.key)) {
         const editor=richMap.get(f.key);
         if (!editor.isConnected || typeof f.value!=="string") {skipped++;continue;}
@@ -58,10 +88,11 @@
       }
       e.dispatchEvent(new Event("input",{bubbles:true}));
       e.dispatchEvent(new Event("change",{bubbles:true}));
+      if(mode==="parents")return {pending:true};
       const actual=e.type==="checkbox"||e.type==="radio"?e.checked:e.multiple?Array.from(e.selectedOptions,o=>o.value):e.value;
       if(JSON.stringify(actual)===JSON.stringify(f.value)) restored++; else skipped++;
     }
-    return {restored,skipped};
+    return {restored,skipped,pending:skipped>0};
   }
   return {error:"mode"};
 })

@@ -3,11 +3,11 @@ android {
     namespace 'org.adnan.draftassistant'
     compileSdk 35
     defaultConfig {
-        applicationId 'org.adnan.draftassistant.sectigo3'
+        applicationId 'org.adnan.draftassistant.lawsuit4'
         minSdk 23
         targetSdk 34
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

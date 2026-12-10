@@ -27,3 +27,47 @@ assert.equal(run("restore",{page:snap.page,fields:[{key:"bad",value:"x"}]}).erro
 location.pathname="/UsersTbs/Create";assert.equal(run("capture").error,"auth");
 location.pathname="/test-form";location.hostname="example.org";assert.equal(run("capture").error,"origin");
 console.log("Synthetic form checks passed.");
+
+location.hostname="judg.moj.gov.ye";
+const editors=["lawsDetlsEditor","lawsResEditor","plaReqEditor"].map(id=>({
+ id,innerText:"سطر أول\n<نص>",isConnected:true,getAttribute:()=>null,closest:()=>null,getClientRects:()=>[1],dispatchEvent(){}
+}));
+document.querySelectorAll=s=>s==="input,textarea,select"?fields:
+ s==="[contenteditable=true]"?editors:s==="input[type=file]"?[1,2,3]:s==="iframe"?[1]:[];
+const select=(id,n,v)=>{
+ const e=new Input(id,"select-one",v);e.tagName="SELECT";e.name=n;e.options=[{value:v}];return e;
+};
+const type=select("Lawsuit_LawsTypeNo","Lawsuit.LawsTypeNo","1");
+const side=select("Side1No","Lawsuit.Side1No","2");
+const child=select("Side2No","Lawsuit.Side2No","3");
+const form=vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/src/main/assets/forms.js"),"utf8"),
+ {location,document,HTMLInputElement:Input,HTMLSelectElement:Input,Event:class {}});
+fields.splice(0,fields.length,child,side,type,new Input("themeRadios","radio","dark"),new Input("layoutRadios","radio","fixed"));
+for(const group of ["Plaintiffs","Defendants","Attachments"])for(const i of [0,1]){
+ const key=group==="Attachments"?"AttName":"LitName";
+ const e=new Input(group+"_"+i+"__"+key,"text","تجربة "+i);
+ e.name=group+"["+i+"]."+key;fields.push(e);
+}
+const saved=form("capture");
+assert.deepEqual(Array.from(saved.rows),[2,2,2]);
+assert.equal(saved.fields.length,12);
+assert.equal(form("schema").unsupported.fileInputs,3);
+assert.equal(form("schema").unsupported.frames,1);
+assert.ok(!JSON.stringify(form("schema")).includes("تجربة"));
+const row=fields.pop();type.value=side.value=child.value="";
+assert.equal(form("parents",saved).error,"rows");
+assert.equal(type.value,"");fields.push(row);
+row.value="";editors.forEach(e=>e.innerText="");
+child.disabled=true;
+assert.equal(form("parents",saved).pending,true);assert.equal(type.value,"1");assert.equal(side.value,"");
+form("parents",saved);assert.equal(side.value,"2");
+assert.equal(form("parents",saved).pending,true);
+child.disabled=false;child.options=[];
+assert.equal(form("parents",saved).pending,true);assert.equal(child.value,"");
+child.options=[{value:"3"}];form("parents",saved);
+assert.equal(form("parents",saved).pending,false);
+assert.equal(form("restore",saved).restored,12);
+assert.equal(form("verify",saved).skipped,0);
+assert.equal(editors[2].innerText,"سطر أول\n<نص>");
+row.value="";assert.equal(form("verify",saved).skipped,1);
+console.log("Lawsuit draft checks passed");

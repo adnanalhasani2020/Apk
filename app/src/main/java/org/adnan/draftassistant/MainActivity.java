@@ -112,6 +112,27 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams params){
+                if(!usable()||fileCallback!=null){cb.onReceiveValue(null);return true;}
+                fileCallback=cb;
+                fileUrl=web.getUrl();
+                fileGeneration=generation;
+                multipleFiles=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
+                new AlertDialog.Builder(MainActivity.this).setTitle("اختيار مرفق للموقع")
+                    .setMessage("سيتمكن الموقع من قراءة الملف فور اختياره. لا تُحفظ الملفات في المسودة. أعد اختيارها عند الاستعادة.")
+                    .setNegativeButton("إلغاء",(d,i)->finishFiles(null))
+                    .setOnCancelListener(d->finishFiles(null))
+                    .setPositiveButton("اختيار",(d,i)->{
+                        if(!validPicker()){finishFiles(null);return;}
+                        android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+                        pick.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+                        pick.setType("*/*");
+                        pick.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,multipleFiles);
+                        try{startActivityForResult(pick,PICK_FILES);}
+                        catch(Exception ex){finishFiles(null);note("تعذر فتح منتقي الملفات");}
+                    }).show();
+                return true;
+            }
             @Override public void onProgressChanged(WebView w,int p){progress.setProgress(p);progress.setVisibility(p<100&&!pageFailed?android.view.View.VISIBLE:android.view.View.GONE);}
         });
         web.setWebViewClient(new WebViewClient(){
@@ -184,7 +205,7 @@ public final class MainActivity extends Activity {
     }
     private void newDraft(){
         if(!usable()){note("افتح نموذج الدعوى أولاً");return;}
-        new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. يبدأ الحفظ الدوري الآن. تُحفظ النصوص دون تنسيق ولا تُنسخ الملفات. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
             disarm();activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
         }).show();
     }
@@ -214,7 +235,36 @@ public final class MainActivity extends Activity {
             if(Boolean.TRUE.equals(v)||(v instanceof String&&!((String)v).trim().isEmpty())||(v instanceof org.json.JSONArray&&((org.json.JSONArray)v).length()>0))return true;
         }return false;
     }
-    private static final int EXPORT_SCHEMA=201;
+    private static final int EXPORT_SCHEMA=201, PICK_FILES=202;
+    private ValueCallback<Uri[]> fileCallback;
+    private String fileUrl;
+    private boolean multipleFiles;
+    private long fileGeneration;
+    private boolean validPicker(){
+        return fileCallback!=null && generation==fileGeneration && usable() && fileUrl.equals(web.getUrl());
+    }
+    private void finishFiles(Uri[] files){
+        ValueCallback<Uri[]> cb=fileCallback;
+        fileCallback=null;
+        if(cb!=null)cb.onReceiveValue(files);
+    }
+    private void receiveFiles(int result,android.content.Intent data){
+        if(!validPicker()||result!=RESULT_OK||data==null){finishFiles(null);return;}
+        android.content.ClipData clip=data.getClipData();
+        int n=clip==null?1:clip.getItemCount();
+        if(n<1||(!multipleFiles&&n>1)){finishFiles(null);return;}
+        Uri[] files=new Uri[n];
+        for(int i=0;i<n;i++){
+            Uri u=clip==null?data.getData():clip.getItemAt(i).getUri();
+            if(u==null||!"content".equals(u.getScheme())||u.getAuthority()==null||
+                checkUriPermission(u,android.os.Process.myPid(),android.os.Process.myUid(),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                finishFiles(null);note("تعذرت قراءة المرفق المحدد");return;
+            }
+            files[i]=u;
+        }
+        finishFiles(files);
+    }
     private void schema(){
         evaluate("schema",null,j->{
             TextView report=new TextView(this);report.setText(j.toString());report.setTextIsSelectable(true);report.setPadding(16,16,16,16);
@@ -233,6 +283,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_FILES){receiveFiles(result,data);return;}
         if(request!=EXPORT_SCHEMA)return;
         String report=pendingSchema;pendingSchema=null;
         if(result!=RESULT_OK||data==null||data.getData()==null||report==null)return;
@@ -269,21 +320,49 @@ public final class MainActivity extends Activity {
     private void restore(String id){
         try{restoreSnapshot(store.load(id));}catch(Exception e){note("تعذر فك المسودة");}
     }
+    private String rowHint(JSONObject draft){
+        org.json.JSONArray r=draft.optJSONArray("rows");
+        return r==null?"":"\nالمدعون "+r.optInt(0)+" • المدعى عليهم "+r.optInt(1)+" • المرفقات "+r.optInt(2);
+    }
+    private void restoreStep(JSONObject draft,String mode,int tries,long token){
+        if(token!=generation||isFinishing()||isDestroyed()||!usable())return;
+        evaluate(mode,draft,j->{
+            if("rows".equals(j.optString("error"))){
+                note("طابق عدد الصفوف أولاً ثم أعد الاستعادة"+rowHint(draft));return;
+            }
+            if(j.has("error")){
+                if("parents".equals(mode)&&tries>0&&"schema_changed".equals(j.optString("error"))){
+                    handler.postDelayed(()->restoreStep(draft,mode,tries-1,token),600);return;
+                }
+                note("تأكد من الصفحة وأظهر جميع الحقول ثم أعد الاستعادة");return;
+            }
+            if("parents".equals(mode)){
+                if(j.optBoolean("pending")){
+                    if(tries<=0){note("لم تكتمل خيارات القوائم. تحقق من الاتصال وأعد الاستعادة");return;}
+                    handler.postDelayed(()->restoreStep(draft,mode,tries-1,token),600);
+                }else restoreStep(draft,"restore",0,token);
+                return;
+            }
+            if("restore".equals(mode)){
+                handler.postDelayed(()->restoreStep(draft,"verify",0,token),800);return;
+            }
+            int missing=j.optInt("skipped"),count=j.optInt("restored");
+            if(missing!=0||count==0){
+                note("تطابق "+count+" وتعذر التحقق من "+missing+". الحفظ متوقف والمسودة الأصلية محفوظة");return;
+            }
+            activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
+            Toast.makeText(this,"تطابق "+count+" حقلاً. راجع النصوص وأعد اختيار الملفات",Toast.LENGTH_LONG).show();
+        });
+    }
     private void restoreSnapshot(JSONObject draft){
         if(!usable()){note("افتح نموذج الدعوى المطابق أولاً");return;}
-        new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية.").setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. جهّز الصفوف التالية وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
                 disarm();
-                evaluate("restore",draft,j->{
-                    if(j.has("error")){note("رفضت الاستعادة: الصفحة أو بنية الحقول غير مطابقة");return;}
-                    note("استعيد "+j.optInt("restored")+"؛ لم يستعد "+j.optInt("skipped")+"؛ راجع الحقول قبل الإرسال");
-                    if(j.optInt("skipped")==0 && j.optInt("restored")>0){
-                        // Continue with a separate encrypted draft, preserving the recovery source.
-                        activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
-                    }
-                });
+                note("جارٍ استعادة الحقول. انتظر حتى ينتهي التحقق");
+                restoreStep(draft,"parents",20,generation);
             }).show();
     }
     @Override protected void onResume(){super.onResume();resumed=true;handler.post(tick);}
     @Override protected void onPause(){resumed=false;handler.removeCallbacks(tick);capture(false);super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacks(tick);disarm();if(web!=null)web.destroy();if(store!=null)store.close();super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(tick);finishFiles(null);disarm();if(web!=null)web.destroy();if(store!=null)store.close();super.onDestroy();}
 }
