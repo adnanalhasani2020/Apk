@@ -98,16 +98,40 @@ public final class OfflineActivity extends Activity {
         try{startActivityForResult(i,PICK_WORD);}catch(Exception e){status.setText("تعذر فتح منتقي الملفات");}
     }
     private void importWord(android.net.Uri uri){
+        new AlertDialog.Builder(this).setTitle("طريقة تحليل الدعوى").setItems(new String[]{
+            "تحليل برمجي • دون إنترنت",
+            "نموذج محلي • llama-server على الجهاز",
+            "Gemini API • معالجة خارجية"
+        },(d,mode)->{
+            if(mode==0){analyzeWord(uri,0,null,null);return;}
+            LinearLayout settings=box(false);settings.setPadding(dp(18),dp(8),dp(18),dp(8));
+            EditText secret=new EditText(this);secret.setSingleLine(true);secret.setSaveEnabled(false);
+            secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            secret.setHint(mode==1?"مفتاح الخادم المحلي":"مفتاح Gemini API");
+            label(settings,mode==1?"شغّل خادم llama.cpp الموثوق على جهازك فقط، بعنوان 127.0.0.1:8080، مع مفتاح حماية. لا يرسل التطبيق النص إلى الإنترنت في هذا الوضع.":"سيُرسل النص الكامل إلى Google. لا تستخدم ملفات قضايا حقيقية إلا بتصريح مناسب وبعد مراجعة سياسة الخصوصية. المفتاح لهذه العملية فقط.",14,INK);
+            settings.addView(secret,-1,-2);
+            EditText model=new EditText(this);model.setSingleLine(true);model.setSaveEnabled(false);
+            if(mode==2){model.setHint("اسم نموذج Gemini المتاح في حسابك");settings.addView(model,-1,-2);}
+            new AlertDialog.Builder(this).setTitle(mode==1?"إعداد النموذج المحلي":"موافقة على التحليل الخارجي").setView(settings)
+                .setNegativeButton("إلغاء",null).setPositiveButton(mode==1?"تحليل محلي":"أوافق على إرسال النص",(x,y)->{
+                    String key=secret.getText().toString().trim();
+                    String m=model.getText().toString().trim();
+                    if(key.isEmpty()||(mode==2&&!m.matches("gemini-[a-zA-Z0-9.-]+"))){status.setText("أكمل إعدادات التحليل");return;}
+                    analyzeWord(uri,mode,key,m);
+                }).show();
+        }).setNegativeButton("إلغاء",null).show();
+    }
+    private void analyzeWord(android.net.Uri uri,int mode,String secret,String model){
         final String target=id;
-        status.setText("جارٍ قراءة Word محلياً");
+        status.setText(mode==2?"جارٍ التحليل عبر Gemini":"جارٍ تحليل Word محلياً");
         new Thread(()->{
             try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
                 if(in==null)throw new java.io.IOException();
                 String raw=WordImport.read(in);
-                java.util.Map<String,String> sections=WordImport.sections(raw);
+                java.util.Map<String,String> sections=AnalysisEngine.analyze(raw,mode,secret,model);
                 runOnUiThread(()->{
                     if(isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
-                    StringBuilder summary=new StringBuilder("سيتم ملء الحقول الفارغة فقط حسب العناوين الصريحة. النص الكامل سيبقى في الملاحظات المحلية للمراجعة. لن تُرسل البيانات إلى الوزارة.\n\n");
+                    StringBuilder summary=new StringBuilder("سيتم ملء الحقول الفارغة فقط بالقيم المستخرجة. تحقق من كل حقل قبل الاعتماد. النص الكامل سيبقى في الملاحظات المحلية للمراجعة. لن تُرسل البيانات إلى الوزارة.\n\n");
                     for(java.util.Map.Entry<String,String> e:sections.entrySet()){
                         String v=e.getValue();summary.append(v.length()>140?v.substring(0,140)+"…":v).append("\n\n");
                     }
@@ -136,7 +160,7 @@ public final class OfflineActivity extends Activity {
                             }catch(Exception e){status.setText("تعذر إكمال الاستيراد");}
                         }).show();
                 });
-            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("تعذر قراءة الملف • اختر DOCX صالحاً");});}
+            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("تعذر التحليل • تحقق من الملف وإعدادات المحرك أو اختر التحليل البرمجي");});}
         }).start();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
