@@ -219,20 +219,34 @@ public final class OfflineActivity extends Activity {
         try{
             JSONArray saved=profiles.read();
             LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
-            label(panel,"تُستخدم المفاتيح بالتناوب لكل طلب مستقل ضمن حدود الخدمة المصرح بها. لا يُعاد إرسال الطلب تلقائياً عند الخطأ.",14,INK);
+            panel.setBackgroundColor(0xfff3f7fa);
+            LinearLayout overview=box(false);overview.setPadding(dp(14),dp(10),dp(14),dp(12));overview.setBackground(bg(0xff15344b,0));
+            label(overview,"حسابات Gemini  •  "+saved.length(),21,0xffffffff).setTypeface(null,1);
+            label(overview,saved.length()==0?"أضف مفتاحاً للبدء":"الحساب التالي: "+(profiles.nextIndex(saved.length())+1),15,0xffa6eee1);
+            label(overview,"تناوب لكل طلب مستقل ضمن حدود الخدمة المصرح بها. لا إعادة إرسال تلقائية عند الخطأ.",12,0xffd7e8ed);
+            panel.addView(overview,-1,-2);
+            label(panel,"الحسابات المحفوظة",17,TEAL).setTypeface(null,1);
+            if(saved.length()==0)label(panel,"لا توجد مفاتيح محفوظة",14,INK);
             final AlertDialog[] vDismiss=new AlertDialog[1];
             for(int i=0;i<saved.length();i++){
                 final int index=i;JSONObject p=saved.getJSONObject(i);
                 LinearLayout row=box(true);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(8),dp(10),dp(8));row.setBackground(bg(0xfff8fbfc,0xffd9e5e8));
-                label(row,"الحساب "+(i+1)+" • "+p.getString("model")+(i==profiles.nextIndex(saved.length())?" (التالي)":""),14,INK).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
+                LinearLayout info=box(false);row.addView(info,new LinearLayout.LayoutParams(0,-2,2));
+                label(info,"الحساب "+(i+1),18,INK).setTypeface(null,1);
+                label(info,p.getString("model"),13,0xff526779);
+                boolean next=i==profiles.nextIndex(saved.length());
+                TextView state=label(info,next?"التالي في الدور":"جاهز",12,TEAL);state.setBackground(bg(LIGHT,0));
                 action(row,"حذف",false,()->{
                     try{JSONArray updated=new JSONArray();for(int j=0;j<saved.length();j++)if(j!=index)updated.put(saved.getJSONObject(j));profiles.save(updated);status.setText("تم حذف المفتاح");vDismiss[0].dismiss();geminiSettings();}
                     catch(Exception e){status.setText("تعذر حفظ الإعدادات");}
                 });LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(8);panel.addView(row,rp);
             }
+            label(panel,"إضافة حساب جديد",18,TEAL).setTypeface(null,1);
+            label(panel,"مفتاح API (لا يظهر بعد الحفظ)",13,INK);
             EditText key=new EditText(this);key.setSaveEnabled(false);key.setSingleLine(true);
             key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint("مفتاح API جديد");panel.addView(key,-1,-2);ModernDialog.field(key);
-            EditText model=new EditText(this);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);ModernDialog.field(model);
+            label(panel,"النموذج المصرح به في الحساب",13,INK);
+            EditText model=new EditText(this);model.setSaveEnabled(false);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);ModernDialog.field(model);
             ScrollView view=new ScrollView(this);view.addView(panel);
             AlertDialog dialog=ModernDialog.builder(this,"إدارة مفاتيح Gemini","مفاتيح مشفرة • تناوب تلقائي").setView(view).setNegativeButton("إغلاق",null).setPositiveButton("إضافة مفتاح",null).create();
             vDismiss[0]=dialog;
@@ -423,8 +437,9 @@ public final class OfflineActivity extends Activity {
         if(id==null||foot==null)return;
         boolean locked=store.locked(id);
         for(int i=0;i<body.getChildCount();i++)enabled(body.getChildAt(i),!locked);
-        Button send=(Button)foot.getChildAt(0);send.setEnabled(!locked);
-        send.setText(!locked?"رفع الدعوى إلى الوزارة":store.bucket(id)==1?"محفوظة بالوزارة • للقراءة فقط":"تحقق من النتيجة قبل الرفع");
+        Button saveButton=(Button)foot.getChildAt(0);saveButton.setEnabled(!locked);saveButton.setAlpha(locked?.6f:1f);
+        Button send=(Button)foot.getChildAt(1);send.setEnabled(!locked);
+        send.setText(!locked?"فتح نموذج الوزارة":store.bucket(id)==1?"محفوظة بالوزارة • للقراءة فقط":"تحقق من النتيجة قبل الرفع");
         send.setAlpha(locked?.6f:1f);
     }
     private void partyButton(LinearLayout c,int side){
