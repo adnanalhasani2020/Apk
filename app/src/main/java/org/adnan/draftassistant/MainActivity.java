@@ -76,6 +76,12 @@ public final class MainActivity extends Activity {
     private String source, tracking, nonce, candidate;
     private boolean offered,checking,routing=true,linked,autoPaused;
     private int step;
+    private boolean loginPage;
+    private void openEntry(){
+        routing=true;step=0;loginPage=false;
+        boolean seen=getSharedPreferences("webSession",0).getBoolean("formReached",false);
+        web.loadUrl(seen?FORM:HOME);
+    }
     private void expand(JSONObject draft,long token,int wait){
         if(token!=generation||!usable()||isDestroyed()||isFinishing())return;
         if(draft.optJSONArray("rows")==null){restoreStep(draft,"parents",60,token);return;}
@@ -90,12 +96,20 @@ public final class MainActivity extends Activity {
     }
     private void layoutPage(){
         evaluate("layout",null,j->{
+            if("auth".equals(j.optString("error"))){
+                loginPage=true;step=0;
+                note("سجل الدخول إلى موقع الوزارة أولاً");
+                return;
+            }
             if(!j.optBoolean("lawsuit")){
-                if(!j.has("error")&&routing&&step==0&&tracking==null&&!FORM.equals(web.getUrl())&&!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){
+                if(!j.has("error")&&routing&&step==0&&tracking==null&&!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){
                     step=1;web.loadUrl(FORM);
                 }
                 return;
             }
+            loginPage=false;
+            getSharedPreferences("webSession",0).edit().putBoolean("formReached",true).apply();
+            CookieManager.getInstance().flush();
             routing=false;
             evaluate("offline",null,snapshot->{try{if(!snapshot.has("error"))store.cacheOptions(snapshot);}catch(Exception ignored){}});
             String path=j.optString("path");
@@ -167,7 +181,8 @@ public final class MainActivity extends Activity {
         explanation.setTextSize(17);
         explanation.setTextIsSelectable(true);
         panel.addView(explanation);
-        panel.addView(button("فتح نموذج الدعوى",()->web.loadUrl(FORM)));
+        panel.addView(button("فتح موقع الوزارة / تسجيل الدخول",()->{routing=true;step=0;web.loadUrl(HOME);}));
+        panel.addView(button("فتح نموذج الدعوى",this::openEntry));
         panel.addView(button("فتح الموقع في المتصفح",this::openBrowser));
         TextView hint=new TextView(this);
         hint.setText("الحفظ التلقائي للمسودات يعمل داخل التطبيق فقط. إذا ظهر تحذير أمان في المتصفح فلا تدخل بياناتك.");
@@ -213,7 +228,7 @@ public final class MainActivity extends Activity {
         bar.addView(button("تعبئة المسودة",()->{if(source!=null)restore(source);else records(0);}));
         bar.addView(button("نتيجة الحفظ",this::record));
         bar.addView(button("إنشاء دعوى",()->{Runnable next=()->{disarm();source=null;tracking=null;nonce=null;candidate=null;autoPaused=false;routing=true;step=0;offered=true;web.loadUrl(FORM);};if(activeId!=null)capture(true,next);else next.run();}));
-        bar.addView(button("الرئيسية",()->{routing=false;web.loadUrl(HOME);}));
+        bar.addView(button("تسجيل الدخول / الرئيسية",()->{routing=true;step=0;web.loadUrl(HOME);}));
         bar.addView(button("إعادة التحميل",this::reloadCurrent));
         bar.addView(button("المحرر المحلي",()->{if(activeId==null)finish();else capture(true,this::finish);}));
         bar.addView(button("سجل النسخ",this::showDrafts));
@@ -277,12 +292,12 @@ public final class MainActivity extends Activity {
                 progress.setVisibility(android.view.View.GONE);
                 if(pageFailed)return;
                 ready=trusted(u);
-                if(ready&&!blockedResource&&u.equals(w.getUrl())){
+                if(ready&&u.equals(w.getUrl())){
                     layoutPage();checkResult();
                     long t=generation;handler.postDelayed(()->{if(usable()&&generation==t&&!isDestroyed())layoutPage();},1600);
                 }
                 if(ready&&blockedResource){note("حُجب مورد غير موثوق. راجع اكتمال النموذج");return;}
-                note(ready?"الحفظ التلقائي عند الكتابة":"عنوان غير مسموح");
+                note(ready?"تم فتح الموقع • أكمل تسجيل الدخول عند الحاجة":"عنوان غير مسموح");
             }
             @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){
                 h.cancel();
@@ -307,7 +322,7 @@ public final class MainActivity extends Activity {
             }
         });
         note("الحفظ متوقف");
-        web.loadUrl(FORM);
+        openEntry();
     }
     private void failPage(String message){
         if(tracking!=null){store.mark(tracking,"unknown");message+=" • تحقق من قائمة الدعاوى قبل إعادة الإرسال";}
