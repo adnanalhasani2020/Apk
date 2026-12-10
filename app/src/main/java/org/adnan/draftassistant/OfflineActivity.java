@@ -398,6 +398,7 @@ public final class OfflineActivity extends Activity {
         JSONArray options=meta.optJSONArray("options");
         int level=java.util.Arrays.asList(cascade).indexOf(name);
         if(level<1)return options==null?new JSONArray():options;
+        for(int i=0;i<level;i++){JSONObject parent=named(cascade[i]);if(parent==null||parent.optString("value").trim().isEmpty())return new JSONArray();}
         String key=context(level);
         JSONArray cached=store.cachedOptions(name,key);
         if(cached.length()>0)return cached;
@@ -410,8 +411,8 @@ public final class OfflineActivity extends Activity {
         try{
             for(int i=level+1;i<cascade.length;i++){
                 JSONObject f=named(cascade[i]);if(f==null)continue;
-                JSONArray opts=optionsFor(f,cascade[i]);
                 f.put("value","");
+                JSONArray opts=optionsFor(f,cascade[i]);
                 f.getJSONObject("meta").put("options",opts).put("context",context(i));
             }
             dirty=true;save();int y=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,y));
@@ -451,7 +452,7 @@ public final class OfflineActivity extends Activity {
                     pick.setText(pick.getText()+"   •   تغيير في الموقع");
                     pick.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("قائمة مرتبطة بالموقع")
                         .setMessage("افتح نموذج الوزارة ووافق على التعبئة ثم غيّر الاختيار هناك لتحديث بقية القوائم. لن يتم الإرسال تلقائياً.")
-                        .setPositiveButton("فتح النموذج",(a,b)->foot.getChildAt(0).performClick()).setNegativeButton("إلغاء",null).show());
+                        .setPositiveButton("فتح النموذج",(a,b)->{if(save()){Intent intent=new Intent(this,MainActivity.class);intent.putExtra("draft",id);startActivityForResult(intent,10);}}).setNegativeButton("إلغاء",null).show());
                 }else pick.setOnClickListener(v->new AlertDialog.Builder(this).setItems(labels,(d,k)->{
                     pick.setText(labels[k]);change(field,"value",values[k]);
                     if(java.util.Arrays.asList(cascade).contains(name))cascadeChanged(name);
