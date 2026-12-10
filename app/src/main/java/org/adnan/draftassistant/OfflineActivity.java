@@ -183,6 +183,14 @@ public final class OfflineActivity extends Activity {
                                     if("rich-text".equals(k.optString(0)))value=sections.get(name);
                                     else if(name.equals("Plaintiffs[0].LitName"))value=sections.get("plaintiff");
                                     else if(name.equals("Defendants[0].LitName"))value=sections.get("defendant");
+                                    else if(name.equals("Plaintiffs[0].LitPhone"))value=sections.get("plaintiffPhone");
+                                    else if(name.equals("Defendants[0].LitPhone"))value=sections.get("defendantPhone");
+                                    else if(name.equals("Plaintiffs[0].LitAdres"))value=sections.get("plaintiffAddress");
+                                    else if(name.equals("Defendants[0].LitAdres"))value=sections.get("defendantAddress");
+                                    else if(name.equals("Plaintiffs[0].JobDet"))value=sections.get("plaintiffJob");
+                                    else if(name.equals("Defendants[0].JobDet"))value=sections.get("defendantJob");
+                                    else if(name.equals("Plaintiffs[0].LitEmail"))value=sections.get("plaintiffEmail");
+                                    else if(name.equals("Defendants[0].LitEmail"))value=sections.get("defendantEmail");
                                     else if(name.matches("(?i)Lawsuit\\\\.(subject|lawssubject|lawstitle)"))value=sections.get("subject");
                                     if(value==null||value.isEmpty())continue;
                                     JSONObject meta=f.optJSONObject("meta");int max=meta==null?-1:meta.optInt("max",-1);
