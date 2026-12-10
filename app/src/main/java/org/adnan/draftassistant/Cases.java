@@ -28,7 +28,7 @@ final class Cases {
     }
     static JSONObject blank(JSONObject original)throws Exception{
         JSONObject d=new JSONObject(original.toString());
-        d.remove("webBackup");d.remove("notes");
+        d.remove("webBackup");d.remove("notes");d.remove("pendingImport");
         JSONArray a=d.getJSONArray("fields");
         for(int i=0;i<a.length();i++)clear(a.getJSONObject(i));
         return d;
