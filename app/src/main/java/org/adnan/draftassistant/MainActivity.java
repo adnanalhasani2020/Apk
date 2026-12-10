@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
-        bar.addView(button("إعادة التحميل",()->web.loadUrl(HOME)));
+        bar.addView(button("إعادة التحميل",this::reloadCurrent));
         bar.addView(button("مسودة جديدة",this::newDraft));
         bar.addView(button("حفظ الآن",()->capture(true)));
         bar.addView(button("المسودات",this::showDrafts));
@@ -209,7 +209,25 @@ public final class MainActivity extends Activity {
             disarm();activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
         }).show();
     }
-    private void capture(boolean manual){
+    private void reloadCurrent(){
+        final String url=web.getUrl();
+        if(!trusted(url)){note("انتظر فتح صفحة الموقع");return;}
+        if(pageFailed){web.reload();return;}
+        if(!ready||busy){note("انتظر اكتمال التحميل أو الحفظ ثم أعد المحاولة");return;}
+        final long g=generation;
+        final String message=activeId==null
+            ?"قد تفقد البيانات غير المحفوظة. يمكنك إلغاء التحديث وحفظ مسودة أولاً."
+            :"سنحفظ المسودة المحلية قبل التحديث. استعدها من المسودات بعد فتح النموذج وأعد إرفاق الملفات.";
+        new AlertDialog.Builder(this).setTitle("تحديث الصفحة الحالية؟").setMessage(message)
+            .setNegativeButton("إلغاء",null).setPositiveButton("إعادة التحميل",(d,w)->{
+                if(g!=generation||!usable()||!url.equals(web.getUrl()))return;
+                if(activeId==null)web.reload();
+                else if(busy)note("الحفظ جارٍ، أعد المحاولة");
+                else capture(true,web::reload);
+            }).show();
+    }
+    private void capture(boolean manual){capture(manual,null);}
+    private void capture(boolean manual,Runnable afterSave){
         if(activeId==null){if(manual)note("اختر مسودة جديدة أو استعد مسودة");return;}
         if(!usable()||!activeUrl.equals(web.getUrl())){disarm();note("تغيرت الصفحة؛ الحفظ متوقف");return;}
         if(busy)return;busy=true;
@@ -220,10 +238,11 @@ public final class MainActivity extends Activity {
             if(j.optJSONArray("fields")==null||j.optJSONArray("fields").length()==0){note("لم توجد حقول مدعومة");return;}
             String current=j.toString();
             if(lastSaved!=null && !hasValues(j)){note("النموذج فارغ؛ احتفظنا بآخر مسودة");return;}
-            if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");return;}
+            if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");if(afterSave!=null)afterSave.run();return;}
             if(current.length()>500000){note("المسودة كبيرة؛ لم تحفظ التغييرات");return;}
             try{store.save(id,j);lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
-            catch(Exception e){note("فشل الحفظ المحلي");}
+            catch(Exception e){note("فشل الحفظ المحلي");return;}
+            if(afterSave!=null)afterSave.run();
         });
     }
     private boolean hasValues(JSONObject j){
