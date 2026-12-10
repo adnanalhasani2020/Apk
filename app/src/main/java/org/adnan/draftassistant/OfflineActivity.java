@@ -60,6 +60,7 @@ public final class OfflineActivity extends Activity {
         LinearLayout online=box(true);
         action(online,"فتح نموذج الوزارة • قوائم مباشرة",false,()->{if(save())startActivityForResult(new Intent(this,MainActivity.class),10);});
         root.addView(online,-1,-2);
+        LinearLayout imports=box(true);action(imports,"استيراد دعوى من Word",false,this::pickWord);root.addView(imports,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         foot=box(true);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
@@ -88,8 +89,59 @@ public final class OfflineActivity extends Activity {
         for(int i=0;i<a.length();i++)if(!a.optJSONObject(i).optString("value").isEmpty())return true;
         return false;
     }
+    private static final int PICK_WORD=310;
+    private void pickWord(){
+        if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
+        if(!save())return;
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        try{startActivityForResult(i,PICK_WORD);}catch(Exception e){status.setText("تعذر فتح منتقي الملفات");}
+    }
+    private void importWord(android.net.Uri uri){
+        final String target=id;
+        status.setText("جارٍ قراءة Word محلياً");
+        new Thread(()->{
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+                if(in==null)throw new java.io.IOException();
+                String raw=WordImport.read(in);
+                java.util.Map<String,String> sections=WordImport.sections(raw);
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!target.equals(id)||store.locked(id))return;
+                    StringBuilder summary=new StringBuilder("سيتم ملء الحقول الفارغة فقط حسب العناوين الصريحة. النص الكامل سيبقى في الملاحظات المحلية للمراجعة. لن تُرسل البيانات إلى الوزارة.\n\n");
+                    for(java.util.Map.Entry<String,String> e:sections.entrySet()){
+                        String v=e.getValue();summary.append(v.length()>140?v.substring(0,140)+"…":v).append("\n\n");
+                    }
+                    if(sections.isEmpty())summary.append("لم نجد عناوين واضحة؛ سيُحفظ النص في الملاحظات فقط.");
+                    new AlertDialog.Builder(this).setTitle("مراجعة استيراد Word").setMessage(summary.toString())
+                        .setNegativeButton("إلغاء",null).setPositiveButton("استيراد إلى المسودة",(d,w)->{
+                            if(!target.equals(id)||store.locked(id))return;
+                            try{
+                                JSONArray fields=doc.getJSONArray("fields");
+                                for(int n=0;n<fields.length();n++){
+                                    JSONObject f=fields.getJSONObject(n);JSONArray k=Cases.key(f);String name=k.optString(1),value=null;
+                                    if(!f.optString("value").trim().isEmpty())continue;
+                                    if("rich-text".equals(k.optString(0)))value=sections.get(name);
+                                    else if(name.equals("Plaintiffs[0].LitName"))value=sections.get("plaintiff");
+                                    else if(name.equals("Defendants[0].LitName"))value=sections.get("defendant");
+                                    else if(name.matches("(?i)Lawsuit\\\\.(subject|lawssubject|lawstitle)"))value=sections.get("subject");
+                                    if(value==null||value.isEmpty())continue;
+                                    JSONObject meta=f.optJSONObject("meta");int max=meta==null?-1:meta.optInt("max",-1);
+                                    if(max>=0&&value.length()>max)continue;
+                                    f.put("value",value);
+                                }
+                                String notes=doc.optString("notes");
+                                doc.put("notes",notes+(notes.isEmpty()?"":"\n\n")+"النص المستورد من Word:\n"+raw);
+                                dirty=true;boolean ok=save();render();
+                                status.setText(ok?"تم الاستيراد محلياً • راجع جميع الحقول":"تعذر الحفظ • لا تغلق الشاشة");
+                            }catch(Exception e){status.setText("تعذر إكمال الاستيراد");}
+                        }).show();
+                });
+            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("تعذر قراءة الملف • اختر DOCX صالحاً");});}
+        }).start();
+    }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_WORD){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importWord(data.getData());return;}
         if(request==10&&result==RESULT_OK&&data!=null)open(data.getStringExtra("draft"));
         else if(request==10&&id.equals(getSharedPreferences("editor",0).getString("last",""))){
             for(DraftStore.Entry e:store.list())if(e.id.equals(id)){open(id);return;}
