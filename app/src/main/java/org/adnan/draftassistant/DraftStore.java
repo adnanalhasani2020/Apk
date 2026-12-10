@@ -29,7 +29,31 @@ final class DraftStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE outcomes (draft_id TEXT PRIMARY KEY, state TEXT NOT NULL, changed INTEGER NOT NULL)");
     }
     public void onUpgrade(SQLiteDatabase db,int a,int b){if(a<2)createHistory(db);if(a<3)results(db);}
+    int bucket(String id){
+        if(id==null)return 0;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT state FROM outcomes WHERE draft_id=?",new String[]{id})){
+            if(!c.moveToFirst())return 0;
+            switch(c.getString(0)){
+                case "saved":case "manualYes":return 1;
+                case "failed":case "manualNo":return 2;
+                case "unknown":return 3;
+                default:return 0;
+            }
+        }
+    }
+    boolean duplicate(JSONObject d)throws Exception{
+        String sig=Cases.signature(d);
+        if(sig.isEmpty()||Cases.names(d,0).isEmpty())return false;
+        for(Entry entry:list())if(bucket(entry.id)==1){
+            JSONObject old=load(entry.id);
+            if(sig.equals(Cases.signature(old)))return true;
+            if(old.has("webBackup")&&sig.equals(Cases.signature(old.getJSONObject("webBackup"))))return true;
+        }
+        return false;
+    }
+    boolean locked(String id){int b=bucket(id);return b==1||b==3;}
     void mark(String id,String state){
+        if(bucket(id)==1)return;
         if(id==null)return;
         getWritableDatabase().execSQL("INSERT OR REPLACE INTO outcomes SELECT id,?,? FROM drafts WHERE id=?",new Object[]{state,System.currentTimeMillis(),id});
     }
@@ -56,6 +80,7 @@ final class DraftStore extends SQLiteOpenHelper {
         return gen.generateKey();
     }
     void save(String id, JSONObject json) throws Exception {
+        if(locked(id))throw new IllegalStateException("Locked");
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
         cipher.updateAAD(id.getBytes(StandardCharsets.UTF_8));
         ContentValues v=new ContentValues();v.put("id",id);v.put("updated",System.currentTimeMillis());v.put("iv",cipher.getIV());
@@ -105,6 +130,7 @@ final class DraftStore extends SQLiteOpenHelper {
         }
     }
     void delete(String id){
+        if(locked(id))return;
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
             db.delete("draft_history","draft_id=?",new String[]{id});

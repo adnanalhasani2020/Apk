@@ -23,12 +23,35 @@ public final class MainActivity extends Activity {
     private static final String HOME="https://judg.moj.gov.ye:8065/";
     private WebView web;
     private String source, tracking, nonce, candidate;
-    private boolean offered,checking;
+    private boolean offered,checking,routing=true,linked;
+    private int step;
+    private void findForm(){
+        if(!routing||step>=2||offered||tracking!=null)return;
+        JSONObject q=new JSONObject();try{q.put("step",step);}catch(Exception ignored){}
+        evaluate("route",q,r->{
+            String target=r.optString("target");
+            if(!routing||r.optInt("step")<=step||!trusted(target))return;
+            step=r.optInt("step");note("جارٍ فتح إنشاء الدعوى");web.loadUrl(target);
+        });
+    }
+    private void expand(JSONObject draft,long token,int wait){
+        if(token!=generation||!usable()||isDestroyed()||isFinishing())return;
+        if(draft.optJSONArray("rows")==null){restoreStep(draft,"parents",20,token);return;}
+        JSONObject request=new JSONObject();
+        try{request.put("rows",draft.getJSONArray("rows")).put("page",draft.optString("page")).put("starter",draft.optBoolean("starter"));}catch(Exception ignored){}
+        evaluate("expand",request,j->{
+            if(j.optBoolean("added")||(j.optBoolean("pending")&&wait>0)){
+                note("جارٍ تجهيز صفوف الأطراف");
+                handler.postDelayed(()->expand(draft,token,j.optBoolean("added")?8:wait-1),450);
+            }else restoreStep(draft,"parents",20,token);
+        });
+    }
     private void layoutPage(){
         evaluate("layout",null,j->{
-            if(!j.optBoolean("lawsuit"))return;
+            if(!j.optBoolean("lawsuit")){if(!j.has("error"))findForm();return;}
+            routing=false;
             String path=j.optString("path");
-            if(path.matches("(?i)/[a-z0-9_/]+/create"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
+            if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
                 offered=true;
                 restore(source);
@@ -45,7 +68,7 @@ public final class MainActivity extends Activity {
             String s=j.optString("state");
             if(s.equals("saved")||s.equals("failed")||s.equals("unknown")){
                 if(!s.equals("unknown")||!store.outcome(key).startsWith("نتيجة"))store.mark(key,s);note(store.outcome(key));
-                if(!s.equals("unknown")){tracking=null;nonce=null;}
+                if(!s.equals("unknown")){tracking=null;nonce=null;if(store.locked(key))disarm();}
             }
         });
     }
@@ -54,6 +77,7 @@ public final class MainActivity extends Activity {
     }
     private void record(){
         String key=tracking!=null?tracking:source;
+        if(store.bucket(key)==1){note("محفوظة بالوزارة • الرفع موقوف");return;}
         if(key==null){note("افتح مسودة من المحرر أولاً");return;}
         new AlertDialog.Builder(this).setTitle(store.outcome(key)).setMessage("بعد التحقق من قائمة الدعاوى في حسابك، سجّل نتيجة هذه المسودة يدوياً. لا يعيد هذا إرسال الدعوى.")
             .setNeutralButton("إغلاق",null).setPositiveButton("تأكدت من الحفظ",(d,w)->manual(key,"manualYes"))
@@ -134,9 +158,10 @@ public final class MainActivity extends Activity {
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         source=getIntent().getStringExtra("draft");
         bar.addView(button("نسخ للتحرير",this::offlineCopy));
-        if(source!=null)bar.addView(button("تعبئة المسودة",()->restore(source)));
+        if(source!=null)bar.addView(button("تعبئة المسودة",()->{if(source!=null)restore(source);}));
         bar.addView(button("نتيجة الحفظ",this::record));
-        bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
+        bar.addView(button("إنشاء دعوى",()->{routing=true;step=0;offered=false;web.loadUrl(HOME);}));
+        bar.addView(button("الرئيسية",()->{routing=false;web.loadUrl(HOME);}));
         bar.addView(button("إعادة التحميل",this::reloadCurrent));
         bar.addView(button("مسودة جديدة",this::newDraft));
         bar.addView(button("حفظ الآن",()->capture(true)));
@@ -189,7 +214,7 @@ public final class MainActivity extends Activity {
                 failPage("تم منع تحويل خارج عنوان الموقع الموثوق");return true;
             }
             @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){
-                checking=false;disarm();ready=false;pageFailed=false;blockedResource=false;
+                checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
                 loadingUrl=u;
                 recovery.setVisibility(android.view.View.GONE);
                 w.setVisibility(android.view.View.VISIBLE);
@@ -231,8 +256,8 @@ public final class MainActivity extends Activity {
         });
         note("الحفظ متوقف");
         String page=getIntent().getStringExtra("page");
-        if(page==null)page=getSharedPreferences("editor",0).getString("path",null);
-        String target=page!=null&&page.matches("/[a-zA-Z0-9_/]+")&&page.toLowerCase(java.util.Locale.ROOT).endsWith("/create")?HOME+page.substring(1):HOME;
+        if(page==null||page.contains("?"))page=getSharedPreferences("editor",0).getString("path",null);
+        String target=page!=null&&page.matches("/[a-zA-Z0-9_/-]+")&&!page.startsWith("//")?HOME+page.substring(1):HOME;
         web.loadUrl(trusted(target)?target:HOME);
     }
     private void failPage(String message){
@@ -264,7 +289,10 @@ public final class MainActivity extends Activity {
                     if(rows==null||rows.optInt(0)<1||rows.optInt(1)<1){note("افتح نموذج إنشاء الدعوى وأظهر بيانات الطرفين");return;}
                     j.put("offline",true);
                     if(j.toString().length()>480000){note("الخيارات كثيرة جداً. استخدم الحفظ العادي");return;}
-                    String id=UUID.randomUUID().toString();store.save(id,j);
+                    if((linked&&store.locked(source))||store.duplicate(j)){note("راجع المحفوظات قبل تكرار النسخ");return;}
+                    String id=linked&&source!=null?source:UUID.randomUUID().toString();
+                    if(id.equals(source)){String notes=store.load(id).optString("notes");if(!notes.isEmpty())j.put("notes",notes);}
+                    disarm();store.save(id,j);
                     setResult(RESULT_OK,new android.content.Intent().putExtra("draft",id));finish();
                 }catch(Exception ex){note("تعذر حفظ النموذج على الجهاز");}
             })).show();
@@ -272,7 +300,7 @@ public final class MainActivity extends Activity {
     private void newDraft(){
         if(!usable()){note("افتح نموذج الدعوى أولاً");return;}
         new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. يبدأ الحفظ الدوري الآن. تُحفظ النصوص دون تنسيق ولا تُنسخ الملفات. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
-            disarm();nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
+            disarm();linked=false;nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
             final String current=activeId;
             capture(true,()->{
                 source=current;nonce=UUID.randomUUID().toString();tracking=current;
@@ -299,6 +327,7 @@ public final class MainActivity extends Activity {
     }
     private void capture(boolean manual){capture(manual,null);}
     private void capture(boolean manual,Runnable afterSave){
+        if(store.locked(activeId)){disarm();return;}
         if(activeId==null){if(manual)note("اختر مسودة جديدة أو استعد مسودة");return;}
         if(!usable()||!activeUrl.equals(web.getUrl())){disarm();note("تغيرت الصفحة؛ الحفظ متوقف");return;}
         if(busy)return;busy=true;
@@ -311,7 +340,13 @@ public final class MainActivity extends Activity {
             if(lastSaved!=null && !hasValues(j)){note("النموذج فارغ؛ احتفظنا بآخر مسودة");return;}
             if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");if(afterSave!=null)afterSave.run();return;}
             if(current.length()>500000){note("المسودة كبيرة؛ لم تحفظ التغييرات");return;}
-            try{store.save(id,j);lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
+            try{
+                if(linked&&id.equals(source)){
+                    JSONObject root=store.load(id);
+                    root.put("webBackup",j);
+                    store.save(id,root);
+                }else store.save(id,j);
+                lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
             catch(Exception e){note("فشل الحفظ المحلي");return;}
             if(afterSave!=null)afterSave.run();
         });
@@ -384,6 +419,7 @@ public final class MainActivity extends Activity {
     }
     private void showDrafts(){
         List<DraftStore.Entry> list=store.list();
+        for(int k=list.size()-1;k>=0;k--)if(store.locked(list.get(k).id))list.remove(k);
         if(list.isEmpty()){note("لا توجد مسودات");return;}
         String[] labels=new String[list.size()];
         for(int i=0;i<list.size();i++)labels[i]=DateFormat.getDateTimeInstance().format(new Date(list.get(i).updated))+" — "+list.get(i).id.substring(0,8)+" • "+store.outcome(list.get(i).id);
@@ -403,7 +439,7 @@ public final class MainActivity extends Activity {
         String[] labels=new String[versions.size()];
         for(int i=0;i<versions.size();i++)labels[i]=DateFormat.getDateTimeInstance().format(new Date(versions.get(i).updated));
         new AlertDialog.Builder(this).setTitle("النسخ السابقة").setItems(labels,(d,i)->{
-            try{restoreSnapshot(store.loadVersion(id,versions.get(i).id),null);}
+            try{restoreSnapshot(store.loadVersion(id,versions.get(i).id),id);}
             catch(Exception e){note("تعذر قراءة النسخة");}
         }).setNegativeButton("إغلاق",null).show();
     }
@@ -440,7 +476,8 @@ public final class MainActivity extends Activity {
             if(missing!=0||count==0){
                 note("تطابق "+count+" وتعذر التحقق من "+missing+". الحفظ متوقف والمسودة الأصلية محفوظة");return;
             }
-            activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
+            linked=candidate!=null;source=candidate;
+            activeId=linked?candidate:UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
             if(candidate!=null){
                 String key=candidate;source=key;candidate=null;
                 if(store.outcome(key).equals("محلية")||store.outcome(key).startsWith("لم تكتمل"))store.mark(key,"filled");
@@ -452,15 +489,19 @@ public final class MainActivity extends Activity {
     }
     private void restoreSnapshot(JSONObject draft,String key){
         if(!usable()){note("افتح نموذج الدعوى المطابق أولاً");return;}
+        try{
+            if(store.locked(key)||store.duplicate(draft)){note("الرفع محظور • راجع المحفوظات أو نتيجة الدعوى");return;}
+        }catch(Exception ex){note("تعذر التحقق من المحفوظات");return;}
+        draft.remove("webBackup");
         draft.remove("notes");
         org.json.JSONArray items=draft.optJSONArray("fields");
         if(items!=null)for(int i=0;i<items.length();i++)items.optJSONObject(i).remove("meta");
-        new AlertDialog.Builder(this).setTitle("تعبئة حقول الوزارة").setMessage((key==null?"":store.outcome(key)+"\n")+"تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. الملاحظات المحلية لا تنتقل. جهّز الصفوف التالية وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("تعبئة",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("تعبئة حقول الوزارة").setMessage((key==null?"":store.outcome(key)+"\n")+"تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. الملاحظات المحلية لا تنتقل. سيحاول التطبيق إضافة الصفوف الناقصة. راجع الأعداد وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("تعبئة",(d,w)->{
                 disarm();
                 nonce=null;tracking=null;candidate=key;offered=true;
                 if(key!=null&&store.outcome(key).equals("محلية"))store.mark(key,"incomplete");
                 note("جارٍ استعادة الحقول. انتظر حتى ينتهي التحقق");
-                restoreStep(draft,"parents",20,generation);
+                expand(draft,generation,8);
             }).show();
     }
     @Override protected void onResume(){super.onResume();resumed=true;handler.post(tick);}

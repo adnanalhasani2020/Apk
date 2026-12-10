@@ -110,3 +110,18 @@ assert.equal(tracker("result",token).state,"failed");
 notices[0].textContent="تم تسجيل الدعوى بنجاح";
 assert.equal(tracker("result",token).state,"saved");
 assert.equal(tracker("result",{nonce:"other"}).state,undefined);
+
+location.href="https://judg.moj.gov.ye:8065/Home";location.origin="https://judg.moj.gov.ye:8065";
+let links=[];
+const nav=vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../app/src/main/assets/forms.js"),"utf8"),{location,URL,document:{querySelector:()=>null,querySelectorAll:s=>s==="a[href]"?links:[]}});
+const link=(textContent,href)=>({textContent,getAttribute:()=>href,hasAttribute:()=>false});
+links=[link("الدعاوى","/Cases"),link("إنشاء دعوى","https://other.example/create")];
+assert.equal(nav("route",{step:0}).step,1);
+links.push(link(" + إنشاء دعوى","/Cases/Create"));
+assert.equal(nav("route",{step:1}).step,2);
+assert.equal(nav("route",{step:2}).target,undefined);
+let clicks=0;
+plaintiff.form.querySelectorAll=()=>[{getClientRects:()=>[1],getAttribute:()=>null,textContent:"إضافة مدعي",click:()=>clicks++}];
+assert.ok(tracker("expand",{rows:[3,2],starter:true}).added);
+assert.ok(tracker("expand",{rows:[3,2],starter:true}).pending);
+assert.equal(clicks,1);

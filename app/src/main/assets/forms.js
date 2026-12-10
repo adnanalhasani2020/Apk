@@ -44,6 +44,45 @@
       hint:e.placeholder||"",email:e.type==="email"||!!attr("data-val-email"),
       date:e.type==="date"||/^(yyyy[-/]mm[-/]dd|dd[-/]mm[-/]yyyy)$/i.test(e.placeholder||"")};
   };
+  if(mode==="route"&&!lawsuit){
+    const normalize=s=>(s||"").replace(/[إأآ]/g,"ا").replace(/ى/g,"ي").replace(/[^\u0621-\u063a\u0641-\u064a]/g,"");
+    const links=Array.from(document.querySelectorAll("a[href]"));
+    for(const [step,labels] of [[2,["إنشاء دعوى","إنشاء دعوى جديدة","إضافة دعوى"]],[1,["الدعاوى"]]]){
+      if(step<=payload.step)continue;
+      const urls=new Set();
+      for(const link of links){
+        if(!labels.some(l=>normalize(l)===normalize(link.textContent))||link.hasAttribute("download")||link.hasAttribute("data-method"))continue;
+        try{
+          const raw=link.getAttribute("href").trim();
+          if(!raw||raw.startsWith("#"))continue;
+          const url=new URL(raw,location.href);
+          if(url.origin===location.origin&&!url.username&&!url.password&&url.pathname!==location.pathname&&
+             !/delete|remove|logout|submit|cancel|edit/i.test(url.pathname)&&!url.search)urls.add(url.href);
+        }catch(_){}
+      }
+      if(urls.size===1)return {target:[...urls][0],step};
+    }
+    return {};
+  }
+  if(mode==="expand"&&lawsuit){
+    if(!payload.starter&&payload.page!==page)return {error:"page"};
+    for(const i of [0,1]){
+      if(rows[i]>=payload.rows[i])continue;
+      const group=groups[i],form=fields.find(e=>e.name===group+"[0].LitName")?.form;
+      if(!form)return {error:"rows"};
+      const buttons=Array.from(form.querySelectorAll('button[type=button],input[type=button],a[href="#"],a:not([href])')).filter(b=>{
+        if(b.disabled||!b.getClientRects().length||b.getAttribute("aria-disabled")==="true")return false;
+        const label=(b.textContent||b.value||b.title||b.getAttribute("aria-label")||"").replace(/[إأآ]/g,"ا").replace(/[ىي]/g,"ي").replace(/[^\u0621-\u063a\u0641-\u064a]/g,"");
+        const ident=[b.id,b.name,b.getAttribute("onclick")].join(" ");
+        return (i===0?/^اضافةمدع(ي)?(اخر|جديد)?$/:/^اضافةمدعيعليه(اخر|جديد)?$/).test(label)||
+          (i===0?/\baddPlaintiff(?:Row|Button|Btn)?\b/i:/\baddDefendant(?:Row|Button|Btn)?\b/i).test(ident);
+      });
+      if(buttons.length!==1)return {error:"rows"};
+      if(window.daPending===group+rows[i])return {pending:true};
+      window.daPending=group+rows[i];buttons[0].click();return {added:true};
+    }
+    window.daPending=null;return {complete:true};
+  }
   if(mode==="layout"){
     if(!lawsuit)return {lawsuit:false};
     if(!document.getElementById("da-mobile")){
@@ -125,6 +164,12 @@
       payload={page,fields:subset,rows:payload.rows.slice(0,2)};
     }
     if (!payload || payload.page !== page) return {error:"page"};
+    for(const f of payload?.fields||[]){
+      let k;try{k=JSON.parse(f.key)}catch(_){return {error:"schema_changed"}}
+      if(!/^(Plaintiffs|Defendants)\[\d+\]\./.test(k[1]))continue;
+      const match=fields.filter(e=>e.name===k[1]&&e.type===k[2]&&(k[2]!=="radio"||e.value===k[3]));
+      if(match.length===1)f.key=identity(match[0]);
+    }
     const map = new Map(fields.map(e=>[identity(e),e]));
     // Dependent selects may be disabled while their parent is loading.
     if(mode==="parents")for(const e of controls){

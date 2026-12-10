@@ -1,7 +1,7 @@
 name: Android debug
 on:
   push:
-    branches: [main, feature/verified-mobile-v7]
+    branches: [main, feature/case-library-v8]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: draft-assistant-debug
