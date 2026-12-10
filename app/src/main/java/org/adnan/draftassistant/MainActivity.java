@@ -97,6 +97,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             routing=false;
+            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error"))store.cacheOptions(snapshot);}catch(Exception ignored){}});
             String path=j.optString("path");
             if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
@@ -407,6 +408,7 @@ public final class MainActivity extends Activity {
             busy=false;
             if(j.has("error")||j.optJSONArray("rows")==null||j.optJSONArray("rows").optInt(0)<1||j.optJSONArray("rows").optInt(1)<1){disarm();note("افتح نموذج الدعوى وأظهر بيانات الطرفين");return;}
             if(j.optJSONArray("fields")==null||j.optJSONArray("fields").length()==0){note("لم توجد حقول مدعومة");return;}
+            try{store.cacheOptions(j);}catch(Exception ignored){}
             String current=j.toString();
             if(lastSaved!=null && !hasValues(j)){note("النموذج فارغ؛ احتفظنا بآخر مسودة");return;}
             if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");if(afterSave!=null)afterSave.run();return;}
