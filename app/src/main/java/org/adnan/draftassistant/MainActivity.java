@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
     }
 
     private String source, tracking, nonce, candidate;
-    private boolean offered,checking,routing=true,linked;
+    private boolean offered,checking,routing=true,linked,autoPaused;
     private int step;
     private void expand(JSONObject draft,long token,int wait){
         if(token!=generation||!usable()||isDestroyed()||isFinishing())return;
@@ -115,7 +115,7 @@ public final class MainActivity extends Activity {
             String s=j.optString("state");
             if(s.equals("saved")||s.equals("failed")||s.equals("unknown")){
                 if(!s.equals("unknown")||!store.outcome(key).startsWith("نتيجة"))store.mark(key,s);note(store.outcome(key));
-                if(!s.equals("unknown")){tracking=null;nonce=null;if(store.locked(key))disarm();}
+                if(!s.equals("unknown")){tracking=null;nonce=null;if(store.locked(key)){autoPaused=true;disarm();}}
             }
         });
     }
@@ -178,7 +178,7 @@ public final class MainActivity extends Activity {
     private android.widget.ProgressBar progress;
     private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);capture(false);checkResult();handler.postDelayed(this,1200);}}};
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);autoCapture();checkResult();handler.postDelayed(this,500);}}};
     private boolean trusted(String u){
         if(u==null)return false;
         Uri a=Uri.parse(u);
@@ -205,17 +205,18 @@ public final class MainActivity extends Activity {
         recordBar(root);
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         source=getIntent().getStringExtra("draft");
+        if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         bar.addView(button("حفظ مسودة",()->{if(activeId==null)newDraft();else capture(true);}));
         bar.addView(button("نسخ للتحرير",this::offlineCopy));
         bar.addView(button("للمراجعة",()->records(3)));
         bar.addView(button("تعبئة المسودة",()->{if(source!=null)restore(source);else records(0);}));
         bar.addView(button("نتيجة الحفظ",this::record));
-        bar.addView(button("إنشاء دعوى",()->{routing=true;step=0;offered=true;web.loadUrl(FORM);}));
+        bar.addView(button("إنشاء دعوى",()->{Runnable next=()->{disarm();source=null;tracking=null;nonce=null;candidate=null;autoPaused=false;routing=true;step=0;offered=true;web.loadUrl(FORM);};if(activeId!=null)capture(true,next);else next.run();}));
         bar.addView(button("الرئيسية",()->{routing=false;web.loadUrl(HOME);}));
         bar.addView(button("إعادة التحميل",this::reloadCurrent));
         bar.addView(button("المحرر المحلي",()->{if(activeId==null)finish();else capture(true,this::finish);}));
         bar.addView(button("سجل النسخ",this::showDrafts));
-        bar.addView(button("إيقاف الحفظ",()->{disarm();note("الحفظ متوقف");}));
+        bar.addView(button("إيقاف الحفظ",()->{autoPaused=true;disarm();note("الحفظ متوقف");}));
         bar.addView(button("فحص الحقول",this::schema));
         bar.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);scroll.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
         scroll.addView(bar,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
@@ -280,7 +281,7 @@ public final class MainActivity extends Activity {
                     long t=generation;handler.postDelayed(()->{if(usable()&&generation==t&&!isDestroyed())layoutPage();},1600);
                 }
                 if(ready&&blockedResource){note("حُجب مورد غير موثوق. راجع اكتمال النموذج");return;}
-                note(ready?"للتتبع اضغط حفظ مسودة قبل الإرسال":"عنوان غير مسموح");
+                note(ready?"الحفظ التلقائي عند الكتابة":"عنوان غير مسموح");
             }
             @Override public void onReceivedSslError(WebView w,SslErrorHandler h,android.net.http.SslError e){
                 h.cancel();
@@ -347,7 +348,7 @@ public final class MainActivity extends Activity {
     private void newDraft(){
         if(!usable()||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){note("افتح نموذج الدعوى أولاً");return;}
         new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. يبدأ الحفظ الدوري الآن. تُحفظ النصوص دون تنسيق ولا تُنسخ الملفات. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
-            disarm();linked=false;nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
+            disarm();autoPaused=false;linked=false;nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
             final String current=activeId;
             capture(true,()->{
                 source=current;nonce=UUID.randomUUID().toString();tracking=current;
@@ -372,9 +373,31 @@ public final class MainActivity extends Activity {
                 else capture(true,web::reload);
             }).show();
     }
+    private void autoCapture(){
+        if(autoPaused||!usable()||busy||candidate!=null||tracking!=null&&activeId==null||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath()))return;
+        if(activeId!=null){capture(false);return;}
+        if(source!=null&&!offered)return;
+        final long token=generation;
+        busy=true;
+        evaluate("capture",null,j->{
+            busy=false;
+            if(token!=generation||autoPaused||activeId!=null||j.has("error")||!hasTypedContent(j))return;
+            activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();linked=false;
+            final String id=activeId;
+            capture(false,()->{source=id;tracking=id;nonce=UUID.randomUUID().toString();evaluate("arm",object(nonce),a->{if(!a.optBoolean("armed")){tracking=null;nonce=null;}});});
+        });
+    }
+    private boolean hasTypedContent(JSONObject j){
+        org.json.JSONArray a=j.optJSONArray("fields");if(a==null)return false;
+        for(int i=0;i<a.length();i++){JSONObject f=a.optJSONObject(i);if(f==null)continue;
+            try{org.json.JSONArray k=new org.json.JSONArray(f.getString("key"));String type=k.optString(2);
+                if(("rich-text".equals(k.optString(0))||java.util.Arrays.asList("text","textarea","tel","email","number","search").contains(type))&&!f.optString("value").trim().isEmpty())return true;
+            }catch(Exception ignored){}
+        }return false;
+    }
     private void capture(boolean manual){capture(manual,null);}
     private void capture(boolean manual,Runnable afterSave){
-        if(store.locked(activeId)){disarm();return;}
+        if(store.locked(activeId)){autoPaused=true;disarm();return;}
         if(activeId==null){if(manual)note("اختر مسودة جديدة أو استعد مسودة");return;}
         if(!usable()||!activeUrl.equals(web.getUrl())){disarm();note("تغيرت الصفحة؛ الحفظ متوقف");return;}
         if(busy)return;busy=true;
@@ -394,6 +417,7 @@ public final class MainActivity extends Activity {
                     root.put("webBackup",j);
                     store.save(id,root);
                 }else store.save(id,j);
+                getSharedPreferences("editor",0).edit().putString("lastDraft",id).commit();
                 lastSaved=current;note("محفوظ محلياً: "+DateFormat.getTimeInstance().format(new Date()));}
             catch(Exception e){note("فشل الحفظ المحلي");return;}
             if(afterSave!=null)afterSave.run();
@@ -529,7 +553,7 @@ public final class MainActivity extends Activity {
             if(missing!=0||count==0){
                 note("تطابق "+count+" وتعذر التحقق من "+missing+". الحفظ متوقف والمسودة الأصلية محفوظة");return;
             }
-            linked=candidate!=null;source=candidate;
+            autoPaused=false;linked=candidate!=null;source=candidate;
             activeId=linked?candidate:UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
             if(candidate!=null){
                 String key=candidate;source=key;candidate=null;
