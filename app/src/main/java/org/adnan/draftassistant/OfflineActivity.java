@@ -195,12 +195,13 @@ public final class OfflineActivity extends Activity {
             JSONArray saved=profiles.read();
             LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
             label(panel,"تُستخدم المفاتيح بالتناوب لكل طلب مستقل ضمن حدود الخدمة المصرح بها. لا يُعاد إرسال الطلب تلقائياً عند الخطأ.",14,INK);
+            final AlertDialog[] vDismiss=new AlertDialog[1];
             for(int i=0;i<saved.length();i++){
                 final int index=i;JSONObject p=saved.getJSONObject(i);
                 LinearLayout row=box(true);
                 label(row,"الحساب "+(i+1)+" • "+p.getString("model")+(i==profiles.nextIndex(saved.length())?" (التالي)":""),14,INK).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
                 action(row,"حذف",false,()->{
-                    try{JSONArray updated=new JSONArray();for(int j=0;j<saved.length();j++)if(j!=index)updated.put(saved.getJSONObject(j));profiles.save(updated);status.setText("تم حذف المفتاح");}
+                    try{JSONArray updated=new JSONArray();for(int j=0;j<saved.length();j++)if(j!=index)updated.put(saved.getJSONObject(j));profiles.save(updated);status.setText("تم حذف المفتاح");vDismiss[0].dismiss();geminiSettings();}
                     catch(Exception e){status.setText("تعذر حفظ الإعدادات");}
                 });panel.addView(row,-1,-2);
             }
@@ -209,6 +210,7 @@ public final class OfflineActivity extends Activity {
             EditText model=new EditText(this);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);
             ScrollView view=new ScrollView(this);view.addView(panel);
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إدارة مفاتيح Gemini").setView(view).setNegativeButton("إغلاق",null).setPositiveButton("إضافة مفتاح",null).create();
+            vDismiss[0]=dialog;
             dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String k=key.getText().toString().trim(),m=model.getText().toString().trim();
                 if(!k.matches("[A-Za-z0-9_-]{20,256}")){key.setError("أدخل مفتاح API وليس رابطاً");return;}
