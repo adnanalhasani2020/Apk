@@ -91,12 +91,53 @@ public final class OfflineActivity extends Activity {
     }
     private static final int PICK_WORD=310;
     private void modelHelp(){
-        new AlertDialog.Builder(this).setTitle("النموذج المحلي Qwen3-0.6B")
-            .setMessage("نزّل ملف GGUF المضغوط Q4_K_M من المصدر الرسمي. حجم النموذج يقارب نصف جيجابايت. التشغيل الحالي يحتاج llama-server على الجهاز بعنوان 127.0.0.1:8080 ومفتاح حماية. تنزيل الملف وحده لا يشغّل النموذج.")
-            .setPositiveButton("صفحة تنزيل النموذج",(d,w)->{
-                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://huggingface.co/Qwen/Qwen3-0.6B-GGUF")));}
-                catch(Exception ex){status.setText("تعذر فتح صفحة التنزيل");}
-            }).setNegativeButton("إغلاق",null).show();
+        final android.app.DownloadManager manager=(android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+        if(manager==null){status.setText("خدمة التنزيل غير متاحة");return;}
+        final android.content.SharedPreferences prefs=getSharedPreferences("modelDownload",0);
+        final java.io.File directory=getExternalFilesDir("models");
+        if(directory==null){status.setText("مساحة التخزين غير متاحة");return;}
+        final java.io.File file=new java.io.File(directory,"Qwen3-0.6B-Q4_K_M.gguf");
+        LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+        label(panel,"Qwen3-0.6B Q4_K_M • نحو نصف جيجابايت. التنزيل لا يثبت محرك التشغيل؛ يلزم حالياً خادم llama.cpp محلي موثوق.",15,INK);
+        TextView info=label(panel,"",14,INK);
+        ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);panel.addView(progress,-1,-2);
+        LinearLayout controls=box(true);panel.addView(controls,-1,-2);
+        action(controls,"تنزيل",true,()->{
+            if(prefs.getLong("id",-1)>=0){info.setText("يوجد تنزيل مسجل؛ راجع الحالة أو احذفه أولاً.");return;}
+            try{
+                if(file.exists()){info.setText("يوجد ملف سابق؛ احذفه أولاً.");return;}
+                if(directory.getUsableSpace()<650000000L){info.setText("تحتاج إلى 650 ميجابايت مساحة متاحة على الأقل.");return;}
+                android.app.DownloadManager.Request req=new android.app.DownloadManager.Request(android.net.Uri.parse("https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"));
+                req.setTitle("Qwen3-0.6B").setDescription("تنزيل نموذج الذكاء الاصطناعي المحلي").setAllowedOverMetered(true).setAllowedOverRoaming(false)
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalFilesDir(this,"models",file.getName());
+                prefs.edit().putLong("id",manager.enqueue(req)).commit();
+            }catch(Exception e){info.setText("تعذر بدء التنزيل");}
+        });
+        action(controls,"إلغاء / حذف",false,()->new AlertDialog.Builder(this).setMessage("حذف ملف النموذج أو إلغاء التنزيل؟")
+            .setNegativeButton("رجوع",null).setPositiveButton("حذف",(d,w)->{
+                long key=prefs.getLong("id",-1);if(key>=0)manager.remove(key);
+                if(file.exists()&&!file.delete()){info.setText("تعذر حذف الملف");return;}
+                prefs.edit().remove("id").apply();progress.setProgress(0);info.setText("لا يوجد تنزيل");
+            }).show());
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إدارة النموذج المحلي").setView(panel).setNegativeButton("إغلاق",null).create();
+        Runnable refresh=new Runnable(){public void run(){
+            if(!dialog.isShowing()||isDestroyed())return;
+            long key=prefs.getLong("id",-1);
+            if(key<0){info.setText("لا يوجد تنزيل");progress.setProgress(0);}
+            else try(android.database.Cursor cursor=manager.query(new android.app.DownloadManager.Query().setFilterById(key))){
+                if(cursor!=null&&cursor.moveToFirst()){
+                    long bytes=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                    long total=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    int state=cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+                    int pct=total>0?(int)Math.min(100,bytes*100/total):0;progress.setProgress(pct);
+                    String stateText=state==android.app.DownloadManager.STATUS_SUCCESSFUL?"اكتمل التنزيل":state==android.app.DownloadManager.STATUS_FAILED?"فشل التنزيل • احذف وأعد المحاولة":state==android.app.DownloadManager.STATUS_PAUSED?"متوقف مؤقتاً • ينتظر الاتصال":"جارٍ التنزيل / الانتظار";
+                    info.setText(stateText+" • "+(bytes/1000000)+" MB"+(total>0?" / "+(total/1000000)+" MB ("+pct+"%)":""));
+                }else info.setText("التنزيل غير متاح • احذف السجل وأعد المحاولة");
+            }catch(Exception e){info.setText("تعذر قراءة حالة التنزيل");}
+            timer.postDelayed(this,1000);
+        }};
+        dialog.setOnDismissListener(d->timer.removeCallbacks(refresh));dialog.show();refresh.run();
     }
     private void importMenu(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
