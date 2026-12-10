@@ -36,14 +36,14 @@ public final class OfflineActivity extends Activity {
     }
     private void action(LinearLayout l,String title,boolean primary,Runnable task){
         Button b=new Button(this);b.setText(title);b.setTextSize(14);b.setAllCaps(false);
-        b.setTextColor(primary?0xffffffff:TEAL);b.setBackground(bg(primary?TEAL:LIGHT,0));
+        b.setTextColor(primary?0xffffffff:TEAL);b.setTypeface(null,1);b.setMinHeight(dp(48));b.setMinimumWidth(0);b.setMinWidth(0);b.setPadding(dp(7),dp(8),dp(7),dp(8));b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x2200796d),bg(primary?TEAL:LIGHT,0),null));
         b.setOnClickListener(v->task.run());
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(5),dp(3),dp(5));l.addView(b,p);
     }
     private LinearLayout card(String title){
         LinearLayout c=box(false);c.setPadding(dp(14),dp(8),dp(14),dp(16));c.setBackground(bg(0xffffffff,0xffdce6ec));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);body.addView(c,p);
-        label(c,title,18,TEAL).setTypeface(null,1);return c;
+        TextView heading=label(c,title,19,TEAL);heading.setTypeface(null,1);View line=new View(this);line.setBackgroundColor(0xffe3ecef);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.bottomMargin=dp(6);c.addView(line,lp);return c;
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);store=new DraftStore(this);
@@ -52,19 +52,17 @@ public final class OfflineActivity extends Activity {
         LinearLayout header=box(false);header.setBackgroundColor(INK);header.setPadding(dp(14),dp(6),dp(14),dp(10));
         label(header,"تحرير الدعوى",23,0xffffffff).setTypeface(null,1);
         status=label(header,"",14,0xffa6eee1);root.addView(header,-1,-2);
-        LinearLayout top=box(true);action(top,"جديد",false,this::newCase);
-        action(top,"للمراجعة",false,()->browse(3));
-        action(top,"حفظ الآن",true,()->{if(!store.locked(id)){dirty=true;save();}});root.addView(top,-1,-2);
-        LinearLayout tabs=box(true);
-        action(tabs,"المرفوعة",true,()->browse(1));action(tabs,"المسودات",false,()->browse(0));action(tabs,"الفاشلة",false,()->browse(2));
-        root.addView(tabs,-1,-2);
-        LinearLayout online=box(true);
-        action(online,"فتح نموذج الوزارة • قوائم مباشرة",false,()->{if(save())startActivityForResult(new Intent(this,MainActivity.class),10);});
-        root.addView(online,-1,-2);
-        LinearLayout imports=box(true);action(imports,"استيراد دعوى",false,this::importMenu);root.addView(imports,-1,-2);
+        LinearLayout toolbar=box(false);toolbar.setPadding(dp(12),dp(6),dp(12),dp(6));toolbar.setBackgroundColor(0xffffffff);
+        LinearLayout top=box(true);action(top,"＋ جديد",false,this::newCase);
+        action(top,"استيراد",false,this::importMenu);
+        action(top,"حفظ",true,()->{if(!store.locked(id)){dirty=true;save();}});toolbar.addView(top,-1,-2);
+        LinearLayout nav=box(true);
+        action(nav,"سجل الدعاوى",false,this::libraryMenu);
+        action(nav,"الأدوات والإعدادات",false,this::toolsMenu);
+        toolbar.addView(nav,-1,-2);root.addView(toolbar,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        foot=box(true);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
+        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
             if(!save())return;
             try{
                 if(store.locked(id)||store.duplicate(doc)){status.setText("توقف الرفع • راجع المحفوظات أو نتيجة الدعوى");return;}
@@ -147,6 +145,21 @@ public final class OfflineActivity extends Activity {
             timer.postDelayed(this,1000);
         }};
         dialog.setOnDismissListener(d->timer.removeCallbacks(refresh));dialog.show();ModernDialog.style(dialog);refresh.run();
+    }
+    private void libraryMenu(){
+        ModernDialog.choose(this,"سجل الدعاوى","اختر حالة السجلات المحفوظة على الجهاز",
+            new String[]{"المسودات","الدعاوى المرفوعة","الفاشلة","للمراجعة"},
+            new String[]{"متابعة تحرير الدعوى","نتائج حفظ مؤكدة","مراجعة أسباب الفشل","نتائج تحتاج تحققاً"},
+            new String[]{"≡","✓","!","?"},(d,i)->browse(i));
+    }
+    private void toolsMenu(){
+        ModernDialog.choose(this,"الأدوات والإعدادات","إدارة الاتصال ومحركات التحليل",
+            new String[]{"فتح موقع الوزارة","النموذج المحلي Qwen","مفاتيح Gemini"},
+            new String[]{"القوائم المباشرة وتسجيل الدخول","التنزيل وحالة النموذج","إدارة مفاتيح API المشفرة"},
+            new String[]{"↗","◉","✦"},(d,i)->{
+                if(i==0){if(save())startActivityForResult(new Intent(this,MainActivity.class),10);}
+                else if(i==1)modelHelp();else geminiSettings();
+            });
     }
     private void importMenu(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
@@ -570,8 +583,8 @@ public final class OfflineActivity extends Activity {
         e.setHint(r.optString("hint",""));
         e.setText(f.optString(key,""));
         if(max>=0)e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
-        c.addView(e,-1,-2);
-        TextView hint=label(c,"",13,TEAL);
+        c.addView(e,-1,-2);ModernDialog.field(e);
+        TextView hint=label(c,"",12,TEAL);
         Runnable update=()->{
             String v=e.getText().toString();int n=v.length();
             String err="";
