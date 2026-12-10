@@ -62,9 +62,9 @@
             if(p.tagName==="TR")p.classList.add("da-line");
             if(p.matches(".row,.form-group,.d-flex")&&!p.matches(".input-group,.note-toolbar"))p.classList.add("da-stack");
           }
-          if((e.dataset.daReady&&e.parentElement.querySelector(".da-meter"))||!["text","tel","email","textarea","search"].includes(e.type))continue;
-          e.dataset.daReady="1";
-          const meter=document.createElement("small");meter.className="da-meter";
+          if(e.daMeter?.isConnected||!["text","tel","email","textarea","search"].includes(e.type))continue;
+          if(e.dataset.daReady)e.nextElementSibling?.matches(".da-meter")&&e.nextElementSibling.remove();e.dataset.daReady="1";
+          const meter=document.createElement("small");meter.className="da-meter";e.daMeter=meter;
           (e.closest(".input-group")||e).after(meter);
           const update=()=>{
             const r=rules(e),n=e.value.length;
