@@ -40,39 +40,48 @@ public final class OfflineActivity extends Activity {
         b.setOnClickListener(v->task.run());
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(5),dp(3),dp(5));l.addView(b,p);
     }
-    private void tile(LinearLayout row,String symbol,String title,String description,int color,Runnable task){
-        LinearLayout tile=box(false);tile.setPadding(dp(10),dp(10),dp(10),dp(10));
-        tile.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x2200796d),bg(0xffffffff,0xffd5e3e9),null));
-        TextView mark=ModernDialog.text(this,symbol,20,0xffffffff,true);mark.setGravity(Gravity.CENTER);mark.setBackground(bg(color,0));tile.addView(mark,dp(32),dp(32));
-        label(tile,title,16,INK).setTypeface(null,1);label(tile,description,11,0xff526779);
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,p);
-        tile.setFocusable(true);tile.setOnClickListener(v->task.run());
+    private final ArrayList<String> sectionNames=new ArrayList<>();
+    private final ArrayList<View> sectionViews=new ArrayList<>();
+    private void jumpToSection(){
+        if(sectionViews.isEmpty())return;
+        ModernDialog.show(ModernDialog.builder(this,"أقسام الدعوى","اختر القسم للانتقال إليه")
+            .setItems(sectionNames.toArray(new String[0]),(dialog,index)->{
+                if(index<sectionViews.size())scroll.smoothScrollTo(0,Math.max(0,sectionViews.get(index).getTop()-dp(8)));
+            }).setNegativeButton("إغلاق",null));
     }
     private LinearLayout card(String title){
         LinearLayout c=box(false);c.setPadding(dp(14),dp(8),dp(14),dp(16));c.setBackground(bg(0xffffffff,0xffdce6ec));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);body.addView(c,p);
-        TextView heading=label(c,title,19,TEAL);heading.setTypeface(null,1);heading.setBackground(bg(LIGHT,0));View line=new View(this);line.setBackgroundColor(0xffe3ecef);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.bottomMargin=dp(6);c.addView(line,lp);return c;
+        sectionNames.add(title);sectionViews.add(c);
+        TextView heading=label(c,title,18,INK);heading.setTypeface(null,1);
+        View line=new View(this);line.setBackgroundColor(0xffdae6ea);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
+        lp.bottomMargin=dp(6);lp.topMargin=dp(3);c.addView(line,lp);return c;
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);store=new DraftStore(this);
         getWindow().setStatusBarColor(INK);
         LinearLayout root=box(false);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xfff3f7fa);
-        LinearLayout header=box(false);header.setBackgroundColor(INK);header.setPadding(dp(14),dp(6),dp(14),dp(10));
-        label(header,"مساعد الدعاوى • V13",23,0xffffffff).setTypeface(null,1);
-        label(header,"مساحة العمل • تحرير وإدارة القضايا",13,0xffc0e7e0);
-        status=label(header,"",14,0xffa6eee1);root.addView(header,-1,-2);
-        LinearLayout toolbar=box(false);toolbar.setPadding(dp(12),dp(8),dp(12),dp(8));toolbar.setBackgroundColor(0xfff3f7fa);
-        LinearLayout top=box(true);
-        tile(top,"＋","دعوى جديدة","بدء التحرير",0xff00796d,this::newCase);
-        tile(top,"⇩","استيراد النص","Word / لصق",0xff315b9b,this::importMenu);
-        toolbar.addView(top,-1,-2);
-        LinearLayout nav=box(true);
-        tile(nav,"≡","سجل الدعاوى","مسودات ومحفوظات",0xff73529d,this::libraryMenu);
-        tile(nav,"⚙","الإعدادات","الموقع والذكاء",0xff426579,this::toolsMenu);
-        toolbar.addView(nav,-1,-2);root.addView(toolbar,-1,-2);
+        LinearLayout header=box(true);header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(INK);header.setPadding(dp(14),dp(6),dp(14),dp(6));
+        LinearLayout info=box(false);header.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        TextView title=label(info,"مساعد الدعاوى",20,0xffffffff);title.setTypeface(null,1);
+        title.setPadding(0,0,0,0);
+        status=label(info,"",13,0xffb1e8dc);status.setPadding(0,0,0,dp(2));
+        Button settings=new Button(this);settings.setText("الإعدادات");settings.setTextSize(14);
+        settings.setTextColor(0xffffffff);settings.setMinHeight(dp(48));
+        settings.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),bg(0xff28495e,0),null));
+        settings.setOnClickListener(v->toolsMenu());header.addView(settings,-2,-2);
+        root.addView(header,-1,-2);
+        LinearLayout nav=box(true);nav.setPadding(dp(7),dp(2),dp(7),dp(2));nav.setBackgroundColor(0xffffffff);
+        action(nav,"جديد",false,this::newCase);
+        action(nav,"استيراد",false,this::importMenu);
+        action(nav,"السجل",false,this::libraryMenu);
+        action(nav,"الأقسام",true,this::jumpToSection);
+        root.addView(nav,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"حفظ محلي",false,()->{if(!store.locked(id)){dirty=true;save();}});action(foot,"فتح نموذج الوزارة",true,()->{
+        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"حفظ مسودة",false,()->{if(!store.locked(id)){dirty=true;save();}});action(foot,"فتح نموذج الوزارة",true,()->{
             if(!save())return;
             try{
                 if(store.locked(id)||store.duplicate(doc)){status.setText("توقف الرفع • راجع المحفوظات أو نتيجة الدعوى");return;}
@@ -82,7 +91,7 @@ public final class OfflineActivity extends Activity {
             if(doc.optBoolean("offline"))i.putExtra("page",doc.optString("page"));
             if(!doc.optBoolean("starter")||hasText())i.putExtra("draft",id);
             startActivityForResult(i,10);
-        });root.addView(foot,-1,-2);setContentView(root);
+        });((LinearLayout.LayoutParams)foot.getChildAt(1).getLayoutParams()).weight=1.5f;root.addView(foot,-1,-2);setContentView(root);
         String last=getSharedPreferences("editor",0).getString("last",null);
         if(last==null||!open(last))fresh();
         android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
@@ -514,10 +523,11 @@ public final class OfflineActivity extends Activity {
         }catch(Exception e){status.setText("راجع التصنيفات عند الاتصال");}
     }
     private void render()throws Exception{
-        body.removeAllViews();scroll.scrollTo(0,0);
+        sectionNames.clear();sectionViews.clear();body.removeAllViews();scroll.scrollTo(0,0);
         boolean starter=doc.optBoolean("starter");
         status.setText((starter?"نموذج أساسي":"نسخة من الموقع")+"  •  "+store.outcome(id));
-        label(body,starter?"أدخل بيانات الأطراف الآن. لبقية الحقول افتح نموذج إنشاء دعوى في الموقع واختر «نسخ للتحرير».":"القوائم من آخر نسخة محفوظة من الموقع. تحقق من القوائم المرتبطة عند الاتصال. أعد إرفاق الملفات يدوياً.",14,INK);
+        TextView guide=label(body,starter?"أدخل بيانات الأطراف الآن. لبقية الحقول افتح نموذج إنشاء دعوى في الموقع واختر «نسخ للتحرير».":"القوائم من آخر نسخة محفوظة من الموقع. تحقق من القوائم المرتبطة عند الاتصال. أعد إرفاق الملفات يدوياً.",13,0xff485f70);
+        guide.setPadding(dp(6),dp(2),dp(6),dp(10));guide.setLineSpacing(dp(2),1f);
         JSONArray fields=doc.getJSONArray("fields");String section="";LinearLayout c=null;
         for(int i=0;i<fields.length();i++){
             JSONObject field=fields.getJSONObject(i);JSONArray key=new JSONArray(field.getString("key"));
@@ -535,7 +545,7 @@ public final class OfflineActivity extends Activity {
             label(c,title+(meta.optBoolean("required")?" *":""),15,INK);
             if(type.equals("select-one")){
                 JSONArray options=optionsFor(field,name);Button pick=new Button(this);
-                pick.setBackground(bg(LIGHT,0));pick.setTextColor(TEAL);pick.setText("اختر من القائمة");
+                pick.setMinHeight(dp(48));pick.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);pick.setPadding(dp(12),dp(8),dp(12),dp(8));pick.setBackground(bg(0xfff3f9f8,0xffbadad5));pick.setTextColor(TEAL);pick.setText("اختر من القائمة");
                 String[] labels=new String[options.length()],values=new String[options.length()];
                 for(int j=0;j<values.length;j++){
                     JSONArray pair=options.getJSONArray(j);labels[j]=pair.getString(1);values[j]=pair.getString(0);
@@ -623,9 +633,15 @@ public final class OfflineActivity extends Activity {
                     if(x<r.optDouble("low",Double.NEGATIVE_INFINITY)||x>r.optDouble("high",Double.POSITIVE_INFINITY))err="خارج النطاق";
                 }catch(Exception ex){err="أدخل رقماً";}
             }
-            hint.setText("المكتوب "+n+(max>=0?"   •   المتبقي "+(max-n):"")+(err.isEmpty()?"":"   •   "+err));
-            hint.setTextColor(err.isEmpty()?TEAL:0xffaf3232);
+            boolean showError=!err.isEmpty()&&(n>0||e.hasFocus());
+            boolean count=max>=0||type.equals("textarea");
+            hint.setVisibility(showError||count?View.VISIBLE:View.GONE);
+            hint.setPadding(dp(4),0,dp(4),dp(4));
+            hint.setText((showError?err:"")+(showError&&count?"  •  ":"")+
+                (max>=0?n+" من "+max:count?"عدد الأحرف "+n:""));
+            hint.setTextColor(showError?0xffa92f36:ModernDialog.MUTED);
         };
+        e.setOnFocusChangeListener((view,focused)->update.run());
         update.run();
         e.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int n){}

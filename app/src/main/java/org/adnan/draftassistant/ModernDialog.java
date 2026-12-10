@@ -22,10 +22,9 @@ final class ModernDialog {
         if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
     }
     static LinearLayout header(Context c,String title,String subtitle){
-        LinearLayout h=column(c);h.setPadding(dp(c,20),dp(c,19),dp(c,20),dp(c,17));
+        LinearLayout h=column(c);h.setPadding(dp(c,20),dp(c,14),dp(c,20),dp(c,14));
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TR_BL,new int[]{0xff102b42,0xff00796d});g.setCornerRadii(new float[]{dp(c,24),dp(c,24),dp(c,24),dp(c,24),0,0,0,0});h.setBackground(g);
-        TextView tag=text(c,"مساعد الدعاوى • V13",11,0xffa4e1d5,true);h.addView(tag);
-        TextView t=text(c,title,22,Color.WHITE,true);t.setPadding(0,dp(c,6),0,0);h.addView(t);
+        TextView t=text(c,title,20,Color.WHITE,true);h.addView(t);
         if(subtitle!=null&&!subtitle.isEmpty()){TextView sub=text(c,subtitle,13,0xffd7e8ed,false);sub.setPadding(0,dp(c,5),0,0);h.addView(sub);}
         return h;
     }
@@ -46,15 +45,19 @@ final class ModernDialog {
             boolean primary=which==DialogInterface.BUTTON_POSITIVE;
             b.setAllCaps(false);b.setTextSize(14);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
             b.setTextColor(primary?Color.WHITE:TEAL);b.setBackground(shape(c,primary?TEAL:PALE,0,13));
-            b.setMinHeight(dp(c,44));b.setPadding(dp(c,12),0,dp(c,12),0);
+            b.setMinHeight(dp(c,48));b.setPadding(dp(c,12),0,dp(c,12),0);
             if(b.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams m=(ViewGroup.MarginLayoutParams)b.getLayoutParams();m.setMargins(dp(c,4),dp(c,6),dp(c,4),dp(c,8));b.setLayoutParams(m);}
         }
     }
     static AlertDialog show(AlertDialog.Builder b){AlertDialog d=b.create();d.show();style(d);return d;}
     static void field(EditText e){
-        Context c=e.getContext();e.setBackground(shape(c,0xfff8fbfc,BORDER,14));e.setPadding(dp(c,14),dp(c,13),dp(c,14),dp(c,13));
-        e.setTextColor(INK);e.setHintTextColor(MUTED);e.setTextSize(15);
-        if(e.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams p=(ViewGroup.MarginLayoutParams)e.getLayoutParams();p.setMargins(0,dp(c,5),0,dp(c,9));e.setLayoutParams(p);}
+        Context c=e.getContext();StateListDrawable states=new StateListDrawable();
+        GradientDrawable focused=shape(c,0xfff4fcfa,0,12);focused.setStroke(dp(c,2),TEAL);
+        states.addState(new int[]{android.R.attr.state_focused},focused);
+        states.addState(new int[]{},shape(c,0xfff8fafc,0xffc6d5de,12));
+        e.setBackground(states);e.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
+        e.setTextColor(INK);e.setHintTextColor(MUTED);e.setTextSize(16);
+        if(e.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams p=(ViewGroup.MarginLayoutParams)e.getLayoutParams();p.setMargins(0,dp(c,3),0,dp(c,6));e.setLayoutParams(p);}
     }
     static void progress(ProgressBar p){p.setProgressTintList(ColorStateList.valueOf(TEAL));p.setProgressBackgroundTintList(ColorStateList.valueOf(0xffdfeeea));}
     static void choose(Activity a,String title,String subtitle,String[] names,String[] descriptions,String[] icons,DialogInterface.OnClickListener listener){
@@ -64,9 +67,9 @@ final class ModernDialog {
         for(int i=0;i<names.length;i++){
             final int index=i;
             LinearLayout row=new LinearLayout(a);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(a,12),dp(a,12),dp(a,12),dp(a,12));row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2200796d),shape(a,0xffffffff,0xffc7d9df,20),null));
-            TextView icon=text(a,icons[i],21,TEAL,true);icon.setGravity(Gravity.CENTER);icon.setTextColor(Color.WHITE);icon.setBackground(shape(a,TEAL,0,16));row.addView(icon,dp(a,46),dp(a,46));
-            LinearLayout copy=column(a);copy.setPadding(dp(a,11),0,dp(a,11),0);copy.addView(text(a,names[i],16,INK,true));copy.addView(text(a,descriptions[i],12,MUTED,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+            row.setPadding(dp(a,12),dp(a,12),dp(a,12),dp(a,12));row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2200796d),shape(a,0xffffffff,BORDER,15),null));
+            TextView icon=text(a,icons[i],21,TEAL,true);icon.setGravity(Gravity.CENTER);icon.setTextColor(TEAL);icon.setBackground(shape(a,PALE,0,13));row.addView(icon,dp(a,46),dp(a,46));
+            LinearLayout copy=column(a);copy.setPadding(dp(a,11),0,dp(a,11),0);copy.addView(text(a,names[i],16,INK,true));copy.addView(text(a,descriptions[i],13,MUTED,false));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
             TextView arrow=text(a,"‹",24,TEAL,true);row.addView(arrow,dp(a,18),-2);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(a,9);panel.addView(row,lp);
             row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{d.dismiss();listener.onClick(d,index);});

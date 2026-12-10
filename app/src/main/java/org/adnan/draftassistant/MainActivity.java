@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
             b.setTextSize(15);b.setTypeface(null,1);b.setPadding(0,0,0,0);b.setMinWidth(0);b.setMinimumWidth(0);
             android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
             shape.setColor(colors[i]);shape.setCornerRadius(dp(12));b.setBackground(shape);
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(46),1);p.setMargins(dp(3),0,dp(3),0);row.addView(b,p);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),0,dp(3),0);row.addView(b,p);
         }
         root.addView(row,-1,-2);
     }
@@ -245,8 +245,16 @@ public final class MainActivity extends Activity {
         }catch(Exception e){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         getWindow().setStatusBarColor(0xff15344b);
-        root.addView(ModernDialog.header(this,"بوابة الوزارة • V13","اتصال مباشر بالنموذج الرسمي"),-1,-2);
-        status=new TextView(this);status.setBackgroundColor(0xff15344b);status.setTextColor(0xffffffff);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout bar=new LinearLayout(this);bar.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12),dp(4),dp(10),dp(4));
+        LinearLayout info=ModernDialog.column(this);
+        info.addView(ModernDialog.text(this,"بوابة الوزارة",18,0xffffffff,true));
+        status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
+        bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        Button toggle=new Button(this);toggle.setTextSize(14);toggle.setTextColor(0xffffffff);
+        toggle.setBackground(ModernDialog.shape(this,0xff28495e,0,12));toggle.setMinHeight(dp(48));
+        bar.addView(toggle,-2,-2);root.addView(bar,-1,-2);
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
@@ -259,6 +267,14 @@ public final class MainActivity extends Activity {
         toolbarButton(secondary,"سجل الدعاوى",this::webLibrary,false);
         toolbarButton(secondary,"أدوات الموقع",this::webTools,false);
         controls.addView(secondary,-1,-2);root.addView(controls,-1,-2);
+        boolean compact=getResources().getConfiguration().screenHeightDp<500;
+        controls.setVisibility(compact?android.view.View.GONE:android.view.View.VISIBLE);
+        toggle.setText(compact?"عرض الأدوات":"طي الأدوات");
+        toggle.setOnClickListener(v->{
+            boolean hide=controls.getVisibility()==android.view.View.VISIBLE;
+            controls.setVisibility(hide?android.view.View.GONE:android.view.View.VISIBLE);
+            toggle.setText(hide?"عرض الأدوات":"طي الأدوات");
+        });
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
