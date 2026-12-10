@@ -94,7 +94,10 @@ public final class MainActivity extends Activity {
         status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
-        bar.addView(button("إعادة التحميل",()->web.loadUrl(HOME)));
+        bar.addView(button("فتح نموذج الدعوى",()->web.loadUrl("https://judg.moj.gov.ye:8065/Lawsuits/CreateCombined")));
+        bar.addView(button("إعادة التحميل",()->{
+            new AlertDialog.Builder(this).setTitle("إعادة تحميل الصفحة الحالية").setMessage("قد تفقد التغييرات غير المحفوظة. احفظ المسودة أولاً عند الحاجة.").setNegativeButton("إلغاء",null).setPositiveButton("إعادة التحميل",(d,i)->web.reload()).show();
+        }));
         bar.addView(button("مسودة جديدة",this::newDraft));
         bar.addView(button("حفظ الآن",()->capture(true)));
         bar.addView(button("المسودات",this::showDrafts));
