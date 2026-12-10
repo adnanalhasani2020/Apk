@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors><certificates src="system"/></trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">judg.moj.gov.ye</domain>
+        <trust-anchors>
+            <certificates src="system"/>
+            <!-- Sectigo Public Server Authentication CA DV R36, verified against R46.
+                 SHA-256 8C54C334B66BA4E426772AF4A3F9136C19A1AEC729FDB28C535C07A5A4EF22E0 -->
+            <certificates src="@raw/sectigo_dv_r36"/>
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
