@@ -204,6 +204,42 @@ public final class OfflineActivity extends Activity {
     @Override protected void onPause(){save();super.onPause();}
     @Override protected void onDestroy(){timer.removeCallbacks(auto);synchronized(store){store.close();}super.onDestroy();}
 
+    private final String[] cascade={"Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"};
+    private JSONObject named(String name)throws Exception{
+        JSONArray a=doc.getJSONArray("fields");
+        for(int i=0;i<a.length();i++){JSONObject f=a.getJSONObject(i);if(Cases.key(f).optString(1).equals(name))return f;}
+        return null;
+    }
+    private String context(int level)throws Exception{
+        JSONArray a=new JSONArray();
+        for(int i=0;i<level;i++){JSONObject f=named(cascade[i]);a.put(f==null?"":f.optString("value"));}
+        return a.toString();
+    }
+    private JSONArray optionsFor(JSONObject field,String name)throws Exception{
+        JSONObject meta=field.getJSONObject("meta");
+        JSONArray options=meta.optJSONArray("options");
+        int level=java.util.Arrays.asList(cascade).indexOf(name);
+        if(level<1)return options==null?new JSONArray():options;
+        String key=context(level);
+        JSONArray cached=store.cachedOptions(name,key);
+        if(cached.length()>0)return cached;
+        if(key.equals(meta.optString("context"))&&options!=null)return options;
+        return new JSONArray();
+    }
+    private void cascadeChanged(String name){
+        int level=java.util.Arrays.asList(cascade).indexOf(name);
+        if(level<0)return;
+        try{
+            for(int i=level+1;i<cascade.length;i++){
+                JSONObject f=named(cascade[i]);if(f==null)continue;
+                JSONArray opts=optionsFor(f,cascade[i]);
+                f.put("value","");
+                f.getJSONObject("meta").put("options",opts).put("context",context(i));
+            }
+            dirty=true;save();int y=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,y));
+            status.setText("تم تحديث القوائم المحلية • الخيارات غير المخزنة تحتاج اتصالاً");
+        }catch(Exception e){status.setText("راجع التصنيفات عند الاتصال");}
+    }
     private void render()throws Exception{
         body.removeAllViews();scroll.scrollTo(0,0);
         boolean starter=doc.optBoolean("starter");
@@ -225,7 +261,7 @@ public final class OfflineActivity extends Activity {
             String title=meta.optString("label");if(title.equals("lawsDetlsEditor"))title="تفاصيل الدعوى";if(title.equals("lawsResEditor"))title="أسباب الدعوى";if(title.equals("plaReqEditor"))title="طلبات المدعي";if(title.isEmpty())title=name;
             label(c,title+(meta.optBoolean("required")?" *":""),15,INK);
             if(type.equals("select-one")){
-                JSONArray options=meta.optJSONArray("options");Button pick=new Button(this);
+                JSONArray options=optionsFor(field,name);Button pick=new Button(this);
                 pick.setBackground(bg(LIGHT,0));pick.setTextColor(TEAL);pick.setText("اختر من القائمة");
                 String[] labels=new String[options.length()],values=new String[options.length()];
                 for(int j=0;j<values.length;j++){
@@ -240,7 +276,8 @@ public final class OfflineActivity extends Activity {
                         .setPositiveButton("فتح النموذج",(a,b)->foot.getChildAt(0).performClick()).setNegativeButton("إلغاء",null).show());
                 }else pick.setOnClickListener(v->new AlertDialog.Builder(this).setItems(labels,(d,k)->{
                     pick.setText(labels[k]);change(field,"value",values[k]);
-                    if(name.startsWith("Lawsuit.")||meta.optBoolean("linked"))status.setText("اختيار محلي من القوائم المحفوظة • تحقق من القوائم المرتبطة عند الاتصال");
+                    if(java.util.Arrays.asList(cascade).contains(name))cascadeChanged(name);
+                    else if(meta.optBoolean("linked"))status.setText("اختيار محلي • تحقق عند الاتصال");
                 }).show());c.addView(pick,-1,-2);
             }else if(type.equals("checkbox")){
                 CheckBox cb=new CheckBox(this);cb.setChecked(field.optBoolean("value"));cb.setText("تحديد");
