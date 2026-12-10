@@ -125,3 +125,19 @@ plaintiff.form.querySelectorAll=()=>[{getClientRects:()=>[1],getAttribute:()=>nu
 assert.ok(tracker("expand",{rows:[3,2],starter:true}).added);
 assert.ok(tracker("expand",{rows:[3,2],starter:true}).pending);
 assert.equal(clicks,1);
+
+const province=select("province","Province","2"),district=select("district","District","4");
+fields.push(province,district);
+province.getAttribute=k=>k==="onchange"?"refresh()":null;
+location.pathname="/Lawsuits/CreateCombined";
+const dependent=form("offline");
+assert.equal(dependent.fields.find(x=>JSON.parse(x.key)[0]==="province").meta.linked,true);
+province.value="";district.value="";district.options=[];
+assert.equal(form("parents",dependent).pending,true);
+assert.equal(province.value,"2");
+assert.equal(form("parents",dependent).pending,true);
+assert.equal(district.value,"");
+district.options=[{value:"4"}];
+assert.equal(form("parents",dependent).pending,true);
+assert.equal(form("parents",dependent).pending,false);
+assert.equal(district.value,"4");

@@ -37,7 +37,7 @@
     const attr=k=>e.getAttribute?.(k)||"";
     const limit=(...keys)=>{for(const k of keys){let v=attr(k);if(/^\d+$/.test(v))return Number(v);}return -1};
     const max=limit("maxlength","data-val-length-max","data-val-maxlength-max");
-    return {max:max>=0?max:/^(Plaintiffs|Defendants)\[\d+\]\.(LitName|JobDet)$/.test(e.name)?70:-1,
+    return {linked:!!attr("onchange")||!!attr("data-cascade-from")||/^Lawsuit\./.test(e.name),max:max>=0?max:/^(Plaintiffs|Defendants)\[\d+\]\.(LitName|JobDet)$/.test(e.name)?70:-1,
       min:limit("minlength","data-val-length-min","data-val-minlength-min"),
       required:!!(e.required||attr("data-val-required")||attr("aria-required")==="true"),
       pattern:e.pattern||attr("data-val-regex-pattern"),low:e.min||attr("data-val-range-min"),high:e.max||attr("data-val-range-max"),
@@ -173,11 +173,11 @@
     const map = new Map(fields.map(e=>[identity(e),e]));
     // Dependent selects may be disabled while their parent is loading.
     if(mode==="parents")for(const e of controls){
-      if(e.disabled && e.tagName==="SELECT" && ["Lawsuit.Side1No","Lawsuit.Side2No"].includes(e.name)
+      if(e.disabled && e.tagName==="SELECT" && !/password|token|otp|captcha|secret|login/i.test(e.name)
         && !map.has(identity(e)))map.set(identity(e),e);
     }
     if (Array.isArray(payload.rows) && payload.rows.some((n,i)=>n!==rows[i])) return {error:"rows",rows};
-    if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || (!map.has(f.key) && !richMap.has(f.key)))) return {error:"schema_changed"};
+    if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || (!map.has(f.key) && !richMap.has(f.key)&&mode!=="parents"))) return {error:"schema_changed"};
     if(mode==="verify"){
       const restored=payload.fields.filter(f=>matched(f,map.get(f.key)||richMap.get(f.key))).length;
       return {restored,skipped:payload.fields.length-restored};
@@ -190,8 +190,8 @@
       return pos<0 ? 3 : pos;
     };
     for (const f of payload.fields.slice().sort((a,b)=>rank(a)-rank(b))) {
-      if(mode==="parents" && rank(f)>2)continue;
-      if(mode==="parents" && map.get(f.key).disabled)return {pending:true};
+      if(mode==="parents" && rank(f)>3)continue;
+      if(mode==="parents" && (map.get(f.key).disabled||map.get(f.key).getAttribute?.("aria-busy")==="true"))return {pending:true};
       if(matched(f,map.get(f.key)||richMap.get(f.key))){restored++;continue;}
       if(mode==="parents" && skipped)break;
       if (richMap.has(f.key)) {
@@ -211,7 +211,7 @@
         if (!Array.isArray(f.value) || f.value.some(v=>!Array.from(e.options).some(o=>o.value===v))) {skipped++;continue;}
         for (const o of e.options) o.selected=f.value.includes(o.value);
       } else {
-        if (e.tagName==="SELECT" && !Array.from(e.options).some(o=>o.value===f.value)) {skipped++;continue;}
+        if (e.tagName==="SELECT" && !Array.from(e.options).some(o=>!o.disabled&&o.value===f.value)) {if(mode==="parents")return {pending:true};skipped++;continue;}
         const proto=e.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:e.tagName==="SELECT"?HTMLSelectElement.prototype:HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto,"value").set.call(e,f.value);
       }

@@ -55,8 +55,11 @@ public final class OfflineActivity extends Activity {
         action(top,"للمراجعة",false,()->browse(3));
         action(top,"حفظ الآن",true,()->{if(!store.locked(id)){dirty=true;save();}});root.addView(top,-1,-2);
         LinearLayout tabs=box(true);
-        action(tabs,"المحفوظات",true,()->browse(1));action(tabs,"المسودات",false,()->browse(0));action(tabs,"الفاشلة",false,()->browse(2));
+        action(tabs,"المرفوعة",true,()->browse(1));action(tabs,"المسودات",false,()->browse(0));action(tabs,"الفاشلة",false,()->browse(2));
         root.addView(tabs,-1,-2);
+        LinearLayout online=box(true);
+        action(online,"فتح نموذج الوزارة • قوائم مباشرة",false,()->{if(save())startActivityForResult(new Intent(this,MainActivity.class),10);});
+        root.addView(online,-1,-2);
         scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         foot=box(true);action(foot,"رفع الدعوى إلى الوزارة",true,()->{
@@ -72,6 +75,8 @@ public final class OfflineActivity extends Activity {
         });root.addView(foot,-1,-2);setContentView(root);
         String last=getSharedPreferences("editor",0).getString("last",null);
         if(last==null||!open(last))fresh();
+        android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        if(state==null&&cm!=null&&cm.getActiveNetwork()!=null)startActivityForResult(new Intent(this,MainActivity.class),10);
     }
     @Override protected void onResume(){
         super.onResume();syncLock();
@@ -86,7 +91,7 @@ public final class OfflineActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==10&&result==RESULT_OK&&data!=null)open(data.getStringExtra("draft"));
         else if(request==10&&id.equals(getSharedPreferences("editor",0).getString("last",""))){
-            for(DraftStore.Entry e:store.list())if(e.id.equals(id))return;
+            for(DraftStore.Entry e:store.list())if(e.id.equals(id)){open(id);return;}
             getSharedPreferences("editor",0).edit().remove("last").apply();fresh();
         }
     }
@@ -118,6 +123,10 @@ public final class OfflineActivity extends Activity {
     private boolean open(String key){
         try{
             JSONObject next=store.load(key);
+            if(next.optJSONObject("webBackup")!=null){
+                JSONObject web=next.getJSONObject("webBackup");
+                if(next.has("notes"))web.put("notes",next.optString("notes"));next=web;
+            }
             if(!next.optBoolean("offline")&&!next.optBoolean("starter")){
                 JSONArray a=next.getJSONArray("fields");
                 for(int i=0;i<a.length();i++){
@@ -172,67 +181,11 @@ public final class OfflineActivity extends Activity {
             }catch(Exception ex){status.setText("تعذرت إضافة الطرف • راجع الحقول المنسوخة");}
         });
     }
-    private static final String[] titles={"المسودات","المحفوظات","الفاشلة","للمراجعة"};
-    private static final int[] hues={0xff3259a8,0xff00796d,0xffb13939,0xff985c0b};
     private void browse(int bucket){
         if(!save())return;
-        LinearLayout panel=box(false);panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        panel.setPadding(dp(14),dp(10),dp(14),dp(6));panel.setBackgroundColor(0xfff3f7fa);
-        TextView head=label(panel,titles[bucket],21,hues[bucket]);head.setTypeface(null,1);
-        EditText search=new EditText(this);search.setHint("بحث باسم المدعي أو المدعى عليه");search.setSingleLine(true);
-        search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));panel.addView(search,-1,-2);
-        ScrollView list=new ScrollView(this);LinearLayout cards=box(false);list.addView(cards);
-        panel.addView(list,-1,(int)(getResources().getDisplayMetrics().heightPixels*.46));
-        AlertDialog dialog=new AlertDialog.Builder(this).setView(panel).setNegativeButton("إغلاق",null).create();
-        java.util.ArrayList<String[]> data=new java.util.ArrayList<>();
-        Runnable draw=()->{
-            cards.removeAllViews();String q=Cases.query(search.getText().toString());int count=0;
-            for(String[] row:data){
-                if(!Cases.query(row[1]+" "+row[2]).contains(q))continue;
-                count++;LinearLayout tile=box(false);tile.setPadding(dp(10),dp(4),dp(10),dp(9));
-                tile.setBackground(bg(bucket==1?0xffe3f6ef:bucket==2?0xffffeeee:0xffffffff,hues[bucket]));
-                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(10);cards.addView(tile,p);
-                label(tile,row[1].isEmpty()?"بدون اسم مدعٍ":row[1],18,hues[bucket]).setTypeface(null,1);
-                label(tile,"المدعى عليه • "+(row[2].isEmpty()?"غير محدد":row[2]),14,INK);
-                label(tile,row[3]+"  •  "+row[4],12,0xff52657b);
-                tile.setOnClickListener(v->{
-                    dialog.dismiss();
-                    if(bucket==3){
-                        new AlertDialog.Builder(this).setTitle("تحقق من قائمة الدعاوى أولاً")
-                            .setMessage("هل تأكدت من النتيجة في حساب الوزارة؟ لن تُرسل بيانات من هنا.")
-                            .setPositiveButton("تأكدت من الحفظ",(a,b)->{store.mark(row[0],"manualYes");open(row[0]);})
-                            .setNegativeButton("تأكدت من الفشل",(a,b)->{store.mark(row[0],"manualNo");open(row[0]);})
-                            .setNeutralButton("عرض فقط",(a,b)->open(row[0])).show();
-                    }else if(!open(row[0]))status.setText("تعذر فتح السجل");
-                });
-                if(bucket==0||bucket==2)tile.setOnLongClickListener(v->{
-                    new AlertDialog.Builder(this).setMessage("حذف المسودة وكل نسخها؟").setNegativeButton("إلغاء",null)
-                      .setPositiveButton("حذف",(a,b)->{store.delete(row[0]);dialog.dismiss();if(row[0].equals(id)){getSharedPreferences("editor",0).edit().remove("last").apply();fresh();}}).show();
-                    return true;
-                });
-            }
-            head.setText(titles[bucket]+"   •   "+count);
-            if(count==0)label(cards,"لا توجد نتائج",15,INK);list.scrollTo(0,0);
-        };
-        search.addTextChangedListener(new TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int a,int b,int n){}
-            public void onTextChanged(CharSequence s,int a,int b,int n){}
-            public void afterTextChanged(Editable s){draw.run();}
-        });
-        label(cards,"جارٍ قراءة الأسماء…",15,INK);search.setEnabled(false);dialog.show();
-        new Thread(()->{
-            synchronized(store){
-                if(isDestroyed())return;
-                for(DraftStore.Entry e:store.list()){
-                    if(store.bucket(e.id)!=bucket)continue;
-                    try{
-                        JSONObject item=store.load(e.id);
-                        data.add(new String[]{e.id,Cases.names(item,0),Cases.names(item,1),java.text.DateFormat.getDateInstance().format(new Date(e.updated)),store.outcome(e.id)});
-                    }catch(Exception ignored){}
-                }
-            }
-            runOnUiThread(()->{if(dialog.isShowing()&&!isDestroyed()){search.setEnabled(true);draw.run();}});
-        }).start();
+        new RecordDialog(this,store,key->{if(!open(key))status.setText("تعذر فتح السجل");},key->{
+            if(key.equals(id)){getSharedPreferences("editor",0).edit().remove("last").apply();fresh();}
+        }).browse(bucket);
     }
     private final Runnable auto=()->save();
     private void change(JSONObject f,String key,Object value){
@@ -278,7 +231,13 @@ public final class OfflineActivity extends Activity {
                     JSONArray pair=options.getJSONArray(j);labels[j]=pair.getString(1);values[j]=pair.getString(0);
                     if(values[j].equals(field.optString("value")))pick.setText(labels[j]);
                 }
-                pick.setOnClickListener(v->new AlertDialog.Builder(this).setItems(labels,(d,k)->{
+                if(name.startsWith("Lawsuit.")||values.length==0||meta.optBoolean("linked")){
+                    if(values.length==0)pick.setText(field.optString("value",""));
+                    pick.setText(pick.getText()+"   •   تغيير في الموقع");
+                    pick.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("قائمة مرتبطة بالموقع")
+                        .setMessage("افتح نموذج الوزارة ووافق على التعبئة ثم غيّر الاختيار هناك لتحديث بقية القوائم. لن يتم الإرسال تلقائياً.")
+                        .setPositiveButton("فتح النموذج",(a,b)->foot.getChildAt(0).performClick()).setNegativeButton("إلغاء",null).show());
+                }else pick.setOnClickListener(v->new AlertDialog.Builder(this).setItems(labels,(d,k)->{
                     pick.setText(labels[k]);change(field,"value",values[k]);
                 }).show());c.addView(pick,-1,-2);
             }else if(type.equals("checkbox")){

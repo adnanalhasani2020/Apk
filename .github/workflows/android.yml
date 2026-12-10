@@ -1,7 +1,7 @@
 name: Android debug
 on:
   push:
-    branches: [main, feature/case-library-v8]
+    branches: [main, feature/combined-web-v9]
   workflow_dispatch:
 permissions:
   contents: read
