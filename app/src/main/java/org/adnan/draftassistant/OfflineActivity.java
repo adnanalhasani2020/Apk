@@ -90,6 +90,14 @@ public final class OfflineActivity extends Activity {
         return false;
     }
     private static final int PICK_WORD=310;
+    private static boolean validModel(java.io.File file,long expected){
+        if(!file.isFile()||file.length()<100000000L||(expected>0&&file.length()!=expected))return false;
+        try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){
+            if(in.readInt()!=0x47475546)return false;
+            int version=Integer.reverseBytes(in.readInt());
+            return version==2||version==3;
+        }catch(Exception e){return false;}
+    }
     private void modelHelp(){
         final android.app.DownloadManager manager=(android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE);
         if(manager==null){status.setText("خدمة التنزيل غير متاحة");return;}
@@ -131,7 +139,7 @@ public final class OfflineActivity extends Activity {
                     long total=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
                     int state=cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
                     int pct=total>0?(int)Math.min(100,bytes*100/total):0;progress.setProgress(pct);
-                    String stateText=state==android.app.DownloadManager.STATUS_SUCCESSFUL?"اكتمل التنزيل":state==android.app.DownloadManager.STATUS_FAILED?"فشل التنزيل • احذف وأعد المحاولة":state==android.app.DownloadManager.STATUS_PAUSED?"متوقف مؤقتاً • ينتظر الاتصال":"جارٍ التنزيل / الانتظار";
+                    String stateText=state==android.app.DownloadManager.STATUS_SUCCESSFUL?(validModel(file,total)?"اكتمل التنزيل • فحص أولي ناجح":"ملف غير صالح • احذف وأعد التنزيل"):state==android.app.DownloadManager.STATUS_FAILED?"فشل التنزيل • احذف وأعد المحاولة":state==android.app.DownloadManager.STATUS_PAUSED?"متوقف مؤقتاً • ينتظر الاتصال":"جارٍ التنزيل / الانتظار";
                     info.setText(stateText+" • "+(bytes/1000000)+" MB"+(total>0?" / "+(total/1000000)+" MB ("+pct+"%)":""));
                 }else info.setText("التنزيل غير متاح • احذف السجل وأعد المحاولة");
             }catch(Exception e){info.setText("تعذر قراءة حالة التنزيل");}
