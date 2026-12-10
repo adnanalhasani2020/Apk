@@ -150,7 +150,7 @@ public final class OfflineActivity extends Activity {
     private void importMenu(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
         new AlertDialog.Builder(this).setTitle("مصدر نص الدعوى")
-            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى","تنزيل وإعداد النموذج المحلي"},(d,i)->{if(i==0)pickWord();else if(i==1)pasteCase();else modelHelp();})
+            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى","تنزيل وإعداد النموذج المحلي","إدارة مفاتيح Gemini"},(d,i)->{if(i==0)pickWord();else if(i==1)pasteCase();else if(i==2)modelHelp();else geminiSettings();})
             .setNegativeButton("إلغاء",null).show();
     }
     private void pasteCase(){
@@ -189,6 +189,37 @@ public final class OfflineActivity extends Activity {
         try{startActivityForResult(i,PICK_WORD);}catch(Exception e){status.setText("تعذر فتح منتقي الملفات");}
     }
     private void importWord(android.net.Uri uri){chooseAnalysis(uri,null);}
+    private void geminiSettings(){
+        GeminiProfiles profiles=new GeminiProfiles(this);
+        try{
+            JSONArray saved=profiles.read();
+            LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
+            label(panel,"تُستخدم المفاتيح بالتناوب لكل طلب مستقل ضمن حدود الخدمة المصرح بها. لا يُعاد إرسال الطلب تلقائياً عند الخطأ.",14,INK);
+            for(int i=0;i<saved.length();i++){
+                final int index=i;JSONObject p=saved.getJSONObject(i);
+                LinearLayout row=box(true);
+                label(row,"الحساب "+(i+1)+" • "+p.getString("model")+(i==profiles.nextIndex(saved.length())?" (التالي)":""),14,INK).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
+                action(row,"حذف",false,()->{
+                    try{JSONArray updated=new JSONArray();for(int j=0;j<saved.length();j++)if(j!=index)updated.put(saved.getJSONObject(j));profiles.save(updated);status.setText("تم حذف المفتاح");}
+                    catch(Exception e){status.setText("تعذر حفظ الإعدادات");}
+                });panel.addView(row,-1,-2);
+            }
+            EditText key=new EditText(this);key.setSaveEnabled(false);key.setSingleLine(true);
+            key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint("مفتاح API جديد");panel.addView(key,-1,-2);
+            EditText model=new EditText(this);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);
+            ScrollView view=new ScrollView(this);view.addView(panel);
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إدارة مفاتيح Gemini").setView(view).setNegativeButton("إغلاق",null).setPositiveButton("إضافة مفتاح",null).create();
+            dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                String k=key.getText().toString().trim(),m=model.getText().toString().trim();
+                if(!k.matches("[A-Za-z0-9_-]{20,256}")){key.setError("أدخل مفتاح API وليس رابطاً");return;}
+                if(!m.matches("gemini-[a-zA-Z0-9.-]+")){model.setError("أدخل اسم النموذج");return;}
+                try{JSONArray current=profiles.read();for(int j=0;j<current.length();j++)if(k.equals(current.getJSONObject(j).getString("key"))){key.setError("المفتاح موجود");return;}
+                    if(current.length()>=20){key.setError("الحد 20 مفتاحاً");return;}
+                    current.put(new JSONObject().put("key",k).put("model",m));profiles.save(current);dialog.dismiss();geminiSettings();
+                }catch(Exception e){status.setText("تعذر حفظ المفتاح");}
+            }));dialog.show();
+        }catch(Exception e){status.setText("تعذر قراءة إعدادات Gemini");}
+    }
     private void chooseAnalysis(android.net.Uri uri,String pasted){
         new AlertDialog.Builder(this).setTitle("طريقة تحليل الدعوى").setItems(new String[]{
             "تحليل برمجي • دون إنترنت",
@@ -197,6 +228,21 @@ public final class OfflineActivity extends Activity {
             "Qwen • المحرك المدمج دون إنترنت"
         },(d,mode)->{
             if(mode==0||mode==3){analyzeWord(uri,pasted,mode,null,null);return;}
+            if(mode==2){
+                GeminiProfiles profiles=new GeminiProfiles(this);
+                try{
+                    JSONArray list=profiles.read();
+                    if(list.length()==0){geminiSettings();return;}
+                    new AlertDialog.Builder(this).setTitle("موافقة على التحليل الخارجي")
+                    .setMessage("سيُرسل نص الدعوى الكامل إلى Google باستخدام المفتاح التالي. استخدم بيانات مصرحاً بمعالجتها فقط.")
+                    .setNeutralButton("إدارة المفاتيح",(a,b)->geminiSettings())
+                    .setNegativeButton("إلغاء",null).setPositiveButton("أوافق وأحلل",(a,b)->{
+                        try{JSONObject p=profiles.take();analyzeWord(uri,pasted,2,p.getString("key"),p.getString("model"));}
+                        catch(Exception e){status.setText("تعذر اختيار المفتاح");}
+                    }).show();
+                }catch(Exception e){status.setText("تعذر قراءة المفاتيح");}
+                return;
+            }
             LinearLayout settings=box(false);settings.setPadding(dp(18),dp(8),dp(18),dp(8));
             EditText secret=new EditText(this);secret.setSingleLine(true);secret.setSaveEnabled(false);
             secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
