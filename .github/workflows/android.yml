@@ -1,7 +1,7 @@
 name: Android debug
 on:
   push:
-    branches: [main, feature/mobile-form-v7]
+    branches: [main, feature/verified-mobile-v7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/forms.test.cjs
+      - run: node tests/mobile.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

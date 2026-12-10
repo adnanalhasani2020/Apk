@@ -143,6 +143,11 @@ public final class OfflineActivity extends Activity {
         timer.removeCallbacks(auto);if(!dirty)return true;
         try{
             if(doc.toString().length()>480000)throw new IllegalArgumentException();
+            String state=store.outcome(id);
+            if(state.equals("أكد الموقع حفظ الدعوى")||state.equals("حفظ مؤكد منك")||state.startsWith("نتيجة")){
+                if(doc.toString().equals(store.load(id).toString())){dirty=false;status.setText(state);return true;}
+                id=UUID.randomUUID().toString();
+            }
             store.save(id,doc);remember();dirty=false;status.setText("محفوظ على الجهاز فقط  •  "+id.substring(0,8));return true;
         }catch(Exception e){status.setText("فشل الحفظ • لا تغلق الشاشة");return false;}
     }

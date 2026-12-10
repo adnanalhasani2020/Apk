@@ -134,7 +134,7 @@ public final class MainActivity extends Activity {
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         source=getIntent().getStringExtra("draft");
         bar.addView(button("نسخ للتحرير",this::offlineCopy));
-        if(getIntent().hasExtra("draft"))bar.addView(button("تعبئة المسودة",()->restore(getIntent().getStringExtra("draft"))));
+        if(source!=null)bar.addView(button("تعبئة المسودة",()->restore(source)));
         bar.addView(button("نتيجة الحفظ",this::record));
         bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
         bar.addView(button("إعادة التحميل",this::reloadCurrent));
@@ -272,7 +272,12 @@ public final class MainActivity extends Activity {
     private void newDraft(){
         if(!usable()){note("افتح نموذج الدعوى أولاً");return;}
         new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. يبدأ الحفظ الدوري الآن. تُحفظ النصوص دون تنسيق ولا تُنسخ الملفات. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
-            disarm();activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
+            disarm();nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
+            final String current=activeId;
+            capture(true,()->{
+                source=current;nonce=UUID.randomUUID().toString();tracking=current;
+                evaluate("arm",object(nonce),a->{if(!a.optBoolean("armed")){tracking=null;nonce=null;}});
+            });
         }).show();
     }
     private void reloadCurrent(){
@@ -438,7 +443,7 @@ public final class MainActivity extends Activity {
             activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();capture(true);
             if(candidate!=null){
                 String key=candidate;source=key;candidate=null;
-                if(store.outcome(key).equals("محلية"))store.mark(key,"filled");
+                if(store.outcome(key).equals("محلية")||store.outcome(key).startsWith("لم تكتمل"))store.mark(key,"filled");
                 nonce=UUID.randomUUID().toString();tracking=key;
                 evaluate("arm",object(nonce),a->{if(!a.optBoolean("armed")){store.mark(key,"unknown");note("راجع نتيجة الحفظ يدوياً");}});
             }
@@ -453,6 +458,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("تعبئة حقول الوزارة").setMessage((key==null?"":store.outcome(key)+"\n")+"تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. الملاحظات المحلية لا تنتقل. جهّز الصفوف التالية وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("تعبئة",(d,w)->{
                 disarm();
                 nonce=null;tracking=null;candidate=key;offered=true;
+                if(key!=null&&store.outcome(key).equals("محلية"))store.mark(key,"incomplete");
                 note("جارٍ استعادة الحقول. انتظر حتى ينتهي التحقق");
                 restoreStep(draft,"parents",20,generation);
             }).show();
