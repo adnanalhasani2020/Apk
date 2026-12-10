@@ -76,7 +76,8 @@ public final class OfflineActivity extends Activity {
         String last=getSharedPreferences("editor",0).getString("last",null);
         if(last==null||!open(last))fresh();
         android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
-        if(state==null&&cm!=null&&cm.getActiveNetwork()!=null)startActivityForResult(new Intent(this,MainActivity.class),10);
+        String webLast=getSharedPreferences("editor",0).getString("lastDraft",null);
+        if(webLast!=null&&!store.locked(webLast)&&!webLast.equals(last))open(webLast);
     }
     @Override protected void onResume(){
         super.onResume();syncLock();
@@ -137,7 +138,7 @@ public final class OfflineActivity extends Activity {
             doc=next;id=key;dirty=false;render();remember();return true;
         }catch(Exception e){Toast.makeText(this,"تعذّر فتح المسودة",1).show();return false;}
     }
-    private void remember(){getSharedPreferences("editor",0).edit().putString("last",id).apply();}
+    private void remember(){getSharedPreferences("editor",0).edit().putString("last",id).commit();}
     private void newCase(){
         if(!save())return;
         try{
@@ -207,7 +208,7 @@ public final class OfflineActivity extends Activity {
         body.removeAllViews();scroll.scrollTo(0,0);
         boolean starter=doc.optBoolean("starter");
         status.setText((starter?"نموذج أساسي":"نسخة من الموقع")+"  •  "+store.outcome(id));
-        label(body,starter?"أدخل بيانات الأطراف الآن. لبقية الحقول افتح نموذج إنشاء دعوى في الموقع واختر «نسخ للتحرير».":"راجع القوائم المرتبطة في الموقع بعد الاتصال. أعد إرفاق الملفات يدوياً.",14,INK);
+        label(body,starter?"أدخل بيانات الأطراف الآن. لبقية الحقول افتح نموذج إنشاء دعوى في الموقع واختر «نسخ للتحرير».":"القوائم من آخر نسخة محفوظة من الموقع. تحقق من القوائم المرتبطة عند الاتصال. أعد إرفاق الملفات يدوياً.",14,INK);
         JSONArray fields=doc.getJSONArray("fields");String section="";LinearLayout c=null;
         for(int i=0;i<fields.length();i++){
             JSONObject field=fields.getJSONObject(i);JSONArray key=new JSONArray(field.getString("key"));
@@ -231,7 +232,7 @@ public final class OfflineActivity extends Activity {
                     JSONArray pair=options.getJSONArray(j);labels[j]=pair.getString(1);values[j]=pair.getString(0);
                     if(values[j].equals(field.optString("value")))pick.setText(labels[j]);
                 }
-                if(name.startsWith("Lawsuit.")||values.length==0||meta.optBoolean("linked")){
+                if(values.length==0){
                     if(values.length==0)pick.setText(field.optString("value",""));
                     pick.setText(pick.getText()+"   •   تغيير في الموقع");
                     pick.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("قائمة مرتبطة بالموقع")
@@ -239,6 +240,7 @@ public final class OfflineActivity extends Activity {
                         .setPositiveButton("فتح النموذج",(a,b)->foot.getChildAt(0).performClick()).setNegativeButton("إلغاء",null).show());
                 }else pick.setOnClickListener(v->new AlertDialog.Builder(this).setItems(labels,(d,k)->{
                     pick.setText(labels[k]);change(field,"value",values[k]);
+                    if(name.startsWith("Lawsuit.")||meta.optBoolean("linked"))status.setText("اختيار محلي من القوائم المحفوظة • تحقق من القوائم المرتبطة عند الاتصال");
                 }).show());c.addView(pick,-1,-2);
             }else if(type.equals("checkbox")){
                 CheckBox cb=new CheckBox(this);cb.setChecked(field.optBoolean("value"));cb.setText("تحديد");
