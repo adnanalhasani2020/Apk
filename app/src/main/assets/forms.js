@@ -93,14 +93,14 @@
       style.textContent='@media(max-width:1100px){.da-wrap{min-width:0!important;max-width:100%!important;box-sizing:border-box!important;overflow-wrap:normal;word-break:normal;white-space:normal!important}.da-panel,.da-panel>tbody,.da-panel>thead,.da-panel>tfoot,.da-line,.da-line>td,.da-line>th,.da-stack{display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;white-space:normal!important;height:auto!important;float:none!important;margin-inline:0!important}.da-panel{direction:rtl}.da-line{padding-block:6px;border-bottom:1px solid #dae5ea}.da-line>td,.da-line>th{padding:4px 6px!important;text-align:start!important}.da-wrap :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,.select2-container,.note-editor){width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;font-size:16px!important}.da-wrap .input-group{flex-wrap:wrap!important}.da-wrap .input-group>input{flex:1 1 50%!important}.da-meter{display:block;direction:rtl;font-size:13px;color:#006c63;padding:4px 0;white-space:normal}}';
       style.textContent+=`
         @media(max-width:1100px){
-          table.da-panel>colgroup,.da-panel .da-heading,.da-panel .da-heading>th,.da-panel .da-heading>td,
+          table.da-panel>colgroup,table.da-panel>thead:not(:has(input:not([type=hidden]),select,textarea,[contenteditable=true])),.da-panel .da-heading,.da-panel .da-heading>th,.da-panel .da-heading>td,
           .da-panel .da-redundant:empty,.da-wrap .da-repeat{display:none!important}
           .da-panel>thead,.da-panel>tbody,.da-panel>tfoot,.da-panel .da-line,.da-panel .da-line>td,.da-panel .da-line>th{
             table-layout:auto!important;position:static!important;white-space:normal!important;
             overflow-wrap:normal!important;word-break:normal!important;writing-mode:horizontal-tb!important;
             min-height:0!important;max-height:none!important;line-height:1.55!important
           }
-          .da-panel>thead{border:none!important;padding:0!important}
+          .da-panel>thead{border:none!important;padding:0!important}\n          .da-panel .da-heading{display:none!important;height:0!important;min-height:0!important}\n          .da-panel .da-line>td,.da-panel .da-line>th{overflow-wrap:normal!important;word-break:normal!important;writing-mode:horizontal-tb!important}
           .da-panel .da-line>td,.da-panel .da-line>th{padding:7px 5px!important;border:0!important}
           .da-panel .da-line{border:1px solid #d9e5e8!important;border-radius:12px;padding:8px!important;margin-block:0 12px!important}
           .da-panel .da-line>td[data-da-title]::before{
@@ -123,11 +123,11 @@
         for(const row of list){
           const cells=Array.from(row.cells);
           if(row.parentElement.tagName==="THEAD"&&row.querySelector(interactive))row.classList.add("da-line");
-          const heading=!row.querySelector(interactive)&&cells.length>1&&(
+          const heading=cells.length>0&&!row.querySelector("input:not([type=hidden]),select,textarea,[contenteditable=true]")&&(row.parentElement.tagName==="THEAD"||cells.every(c=>c.tagName==="TH")||(!row.querySelector(interactive)&&cells.length>1&&(
             row.parentElement.tagName==="THEAD"||cells.every(c=>c.tagName==="TH")||
-            (row===list[0]&&cells.length>=3&&/المدع|الجنسية|الهاتف|المستند|المرفق|التاريخ/.test(row.textContent)));
+            (row===list[0]&&cells.length>=3&&/المدع|الجنسية|الهاتف|المستند|المرفق|التاريخ/.test(row.textContent)))));
           row.classList.toggle("da-heading",heading);
-          if(heading){titles=cells.map(c=>clean(c.textContent));continue;}
+          if(heading){titles=cells.map(c=>clean(c.textContent));row.classList.remove("da-line");continue;}
           if(!row.getClientRects().length||row.hidden||getComputedStyle(row).display==="none")continue;
           row.classList.add("da-line");
           cells.forEach((cell,i)=>{
