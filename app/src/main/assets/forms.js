@@ -11,17 +11,39 @@
   const count = new Map();
   for (const e of all) count.set(identity(e),(count.get(identity(e)) || 0)+1);
   const fields = all.filter(e => count.get(identity(e)) === 1);
+  // Support Summernote-like rich text editors without persisting executable HTML.
+  // Only uniquely identifiable editors are eligible for automatic restoration.
+  const editors = Array.from(document.querySelectorAll('[contenteditable=true]')).filter(e =>
+    e.getClientRects().length && !e.closest('[contenteditable=false]') &&
+    !/password|token|otp|captcha|secret|login/i.test([e.id,e.getAttribute("aria-label")].join(" ")));
+  const editorKey = e => {
+    const wrapper = e.closest(".note-editor");
+    const previous = wrapper && wrapper.previousElementSibling;
+    const id = e.id || (previous && (previous.id || previous.name));
+    return id ? JSON.stringify(["rich-text",id]) : null;
+  };
+  const rich = editors.filter(e => editorKey(e) && editors.filter(x=>editorKey(x)===editorKey(e)).length===1);
+  const richMap = new Map(rich.map(e=>[editorKey(e),e]));
   const page = location.pathname + location.search;
-  if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:document.querySelectorAll('[contenteditable=true]').length, frames:document.querySelectorAll('iframe').length}};
+  if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), richEditors:rich.map(e=>({key:editorKey(e),type:"plain-text-editor"})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:editors.length-rich.length, frames:document.querySelectorAll('iframe').length}};
   if (mode === "capture") return {page,fields:fields.map(e=>({
     key:identity(e),value:e.type==="checkbox"||e.type==="radio" ? e.checked : e.multiple ? Array.from(e.selectedOptions,o=>o.value) : e.value
-  }))};
+  })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText})))};
   if (mode === "restore") {
     if (!payload || payload.page !== page) return {error:"page"};
     const map = new Map(fields.map(e=>[identity(e),e]));
-    if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || !map.has(f.key))) return {error:"schema_changed"};
+    if (!Array.isArray(payload.fields) || payload.fields.some(f=>!f || (!map.has(f.key) && !richMap.has(f.key)))) return {error:"schema_changed"};
     let restored=0, skipped=0;
     for (const f of payload.fields) {
+      if (richMap.has(f.key)) {
+        const editor=richMap.get(f.key);
+        if (!editor.isConnected || typeof f.value!=="string") {skipped++;continue;}
+        editor.innerText=f.value;
+        editor.dispatchEvent(new Event("input",{bubbles:true}));
+        editor.dispatchEvent(new Event("change",{bubbles:true}));
+        if(editor.innerText===f.value) restored++; else skipped++;
+        continue;
+      }
       const e=map.get(f.key);
       if (!e || !e.isConnected) {skipped++;continue;}
       if (e.type==="checkbox"||e.type==="radio") {
