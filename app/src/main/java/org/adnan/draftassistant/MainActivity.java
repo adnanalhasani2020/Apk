@@ -209,6 +209,33 @@ public final class MainActivity extends Activity {
     private void note(String s){lastNote=s;status.setText(network()+" | "+s);}
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
     private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(0xffffffff);b.setBackgroundColor(0xff006c63);b.setPadding(24,8,24,8);b.setOnClickListener(v->action.run());return b;}
+    private void toolbarButton(LinearLayout row,String title,Runnable task,boolean primary){
+        Button b=button(title,task);b.setTextSize(13);b.setTypeface(null,1);b.setMinimumWidth(0);b.setMinWidth(0);b.setMinHeight(dp(46));b.setPadding(dp(5),dp(6),dp(5),dp(6));b.setTextColor(primary?0xffffffff:ModernDialog.TEAL);
+        b.setBackground(ModernDialog.shape(this,primary?ModernDialog.TEAL:ModernDialog.PALE,0,12));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,p);
+    }
+    private void webLibrary(){
+        ModernDialog.choose(this,"سجل الدعاوى","السجلات المحلية وحالة الرفع",
+            new String[]{"المسودات","المرفوعة","الفاشلة","للمراجعة","سجل النسخ"},
+            new String[]{"متابعة العمل","الدعاوى المحفوظة","إعادة مراجعة الفشل","النتائج غير المؤكدة","استعادة نسخ سابقة"},
+            new String[]{"≡","✓","!","?","↶"},(d,i)->{if(i==4)showDrafts();else records(i);});
+    }
+    private void webTools(){
+        ModernDialog.choose(this,"أدوات الموقع","إدارة النموذج والاتصال",
+            new String[]{"إنشاء دعوى","نسخ للتحرير","نتيجة الحفظ","تسجيل الدخول / الرئيسية","إعادة التحميل","إيقاف الحفظ","فحص الحقول"},
+            new String[]{"فتح نموذج جديد","حفظ بنية النموذج محلياً","تسجيل نتيجة الرفع","فتح الصفحة الرئيسية للوزارة","تحديث الصفحة الحالية","إيقاف الحفظ التلقائي","عرض بنية الحقول"},
+            new String[]{"+","⇩","✓","↗","↻","Ⅱ","≡"},(d,i)->{
+                switch(i){
+                    case 0: Runnable next=()->{disarm();source=null;tracking=null;nonce=null;candidate=null;autoPaused=false;routing=true;step=0;offered=true;web.loadUrl(FORM);};if(activeId!=null)capture(true,next);else next.run();break;
+                    case 1: offlineCopy();break;
+                    case 2: record();break;
+                    case 3: routing=true;step=0;web.loadUrl(HOME);break;
+                    case 4: reloadCurrent();break;
+                    case 5: autoPaused=true;disarm();note("الحفظ متوقف");break;
+                    case 6: schema();break;
+                }
+            });
+    }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         store=new DraftStore(this);
@@ -218,26 +245,20 @@ public final class MainActivity extends Activity {
         }catch(Exception e){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         status=new TextView(this);status.setBackgroundColor(0xff15344b);status.setTextColor(0xffffffff);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
-        recordBar(root);
-        HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
-        bar.addView(button("حفظ مسودة",()->{if(activeId==null)newDraft();else capture(true);}));
-        bar.addView(button("نسخ للتحرير",this::offlineCopy));
-        bar.addView(button("للمراجعة",()->records(3)));
-        bar.addView(button("تعبئة المسودة",()->{if(source!=null)restore(source);else records(0);}));
-        bar.addView(button("نتيجة الحفظ",this::record));
-        bar.addView(button("إنشاء دعوى",()->{Runnable next=()->{disarm();source=null;tracking=null;nonce=null;candidate=null;autoPaused=false;routing=true;step=0;offered=true;web.loadUrl(FORM);};if(activeId!=null)capture(true,next);else next.run();}));
-        bar.addView(button("تسجيل الدخول / الرئيسية",()->{routing=true;step=0;web.loadUrl(HOME);}));
-        bar.addView(button("إعادة التحميل",this::reloadCurrent));
-        bar.addView(button("المحرر المحلي",()->{if(activeId==null)finish();else capture(true,this::finish);}));
-        bar.addView(button("سجل النسخ",this::showDrafts));
-        bar.addView(button("إيقاف الحفظ",()->{autoPaused=true;disarm();note("الحفظ متوقف");}));
-        bar.addView(button("فحص الحقول",this::schema));
-        bar.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);scroll.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
-        scroll.addView(bar,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
+        LinearLayout primary=new LinearLayout(this);
+        toolbarButton(primary,"المحرر المحلي",()->{if(activeId==null)finish();else capture(true,this::finish);},false);
+        toolbarButton(primary,"حفظ مسودة",()->{if(activeId==null)newDraft();else capture(true);},true);
+        toolbarButton(primary,"تعبئة المسودة",()->{if(source!=null)restore(source);else records(0);},false);
+        controls.addView(primary,-1,-2);
+        LinearLayout secondary=new LinearLayout(this);
+        toolbarButton(secondary,"سجل الدعاوى",this::webLibrary,false);
+        toolbarButton(secondary,"أدوات الموقع",this::webTools,false);
+        controls.addView(secondary,-1,-2);root.addView(controls,-1,-2);
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
+        ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
