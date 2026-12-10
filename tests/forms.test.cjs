@@ -71,3 +71,17 @@ assert.equal(form("verify",saved).skipped,0);
 assert.equal(editors[2].innerText,"سطر أول\n<نص>");
 row.value="";assert.equal(form("verify",saved).skipped,1);
 console.log("Lawsuit draft checks passed");
+
+const copy=form("offline");
+assert.ok(copy.fields.every(f=>f.meta.label));
+assert.ok(copy.fields.some(f=>f.meta.options?.length));
+const local={page:"local",starter:true,rows:[2,2,0],fields:[
+ {key:JSON.stringify(["","Plaintiffs[0].LitName","text",""]),value:"اختبار محلي"},
+ {key:JSON.stringify(["rich-text","plaReqEditor"]),value:"طلب تجريبي"}
+]};
+assert.equal(form("restore",local).restored,2);
+assert.equal(form("verify",local).restored,2);
+assert.equal(form("restore",{...local,rows:[1,2,0]}).error,"rows");
+assert.equal(form("restore",{...local,starter:false}).error,"page");
+location.pathname="/login";
+assert.equal(form("offline").error,"auth");

@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
     private String lastNote="الحفظ متوقف";
     private void note(String s){lastNote=s;status.setText(network()+" | "+s);}
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
-    private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
+    private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(0xffffffff);b.setBackgroundColor(0xff006c63);b.setPadding(24,8,24,8);b.setOnClickListener(v->action.run());return b;}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         store=new DraftStore(this);
@@ -91,8 +91,10 @@ public final class MainActivity extends Activity {
             script=new String(out.toByteArray(),StandardCharsets.UTF_8);
         }catch(Exception e){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        status=new TextView(this);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        status=new TextView(this);status.setBackgroundColor(0xff15344b);status.setTextColor(0xffffffff);status.setPadding(12,8,12,8);root.addView(status,new LinearLayout.LayoutParams(-1,-2));
         HorizontalScrollView scroll=new HorizontalScrollView(this);LinearLayout bar=new LinearLayout(this);
+        bar.addView(button("نسخ للتحرير",this::offlineCopy));
+        if(getIntent().hasExtra("draft"))bar.addView(button("تعبئة المسودة",()->restore(getIntent().getStringExtra("draft"))));
         bar.addView(button("الرئيسية",()->web.loadUrl(HOME)));
         bar.addView(button("إعادة التحميل",this::reloadCurrent));
         bar.addView(button("مسودة جديدة",this::newDraft));
@@ -182,7 +184,10 @@ public final class MainActivity extends Activity {
                 if(r.isForMainFrame())failPage("خطأ استجابة الخادم HTTP "+e.getStatusCode());
             }
         });
-        note("الحفظ متوقف");web.loadUrl(HOME);
+        note("الحفظ متوقف");
+        String page=getIntent().getStringExtra("page");
+        String target=page!=null&&page.matches("/[a-zA-Z0-9_/]+")&&page.toLowerCase(java.util.Locale.ROOT).endsWith("/create")?HOME+page.substring(1):HOME;
+        web.loadUrl(trusted(target)?target:HOME);
     }
     private void failPage(String message){
         pageFailed=true;ready=false;disarm();
@@ -202,6 +207,20 @@ public final class MainActivity extends Activity {
             if(g!=generation||!url.equals(web.getUrl())||isFinishing())return;
             try{cb.accept(new JSONObject(raw));}catch(Exception e){busy=false;note("تعذر قراءة الحقول");}
         });
+    }
+    private void offlineCopy(){
+        new AlertDialog.Builder(this).setTitle("نسخ نموذج الدعوى للجهاز")
+            .setMessage("ستُحفظ نسخة مشفّرة من الحقول الظاهرة وقيمها وخياراتها دون الملفات. افتح الأقسام المطلوبة أولاً. إذا كتبت بيانات محلية، استخدم تعبئة المسودة قبل النسخ.")
+            .setNegativeButton("إلغاء",null).setPositiveButton("نسخ",(d,w)->evaluate("offline",null,j->{
+                try{
+                    org.json.JSONArray rows=j.optJSONArray("rows");
+                    if(rows==null||rows.optInt(0)<1||rows.optInt(1)<1){note("افتح نموذج إنشاء الدعوى وأظهر بيانات الطرفين");return;}
+                    j.put("offline",true);
+                    if(j.toString().length()>480000){note("الخيارات كثيرة جداً. استخدم الحفظ العادي");return;}
+                    String id=UUID.randomUUID().toString();store.save(id,j);
+                    setResult(RESULT_OK,new android.content.Intent().putExtra("draft",id));finish();
+                }catch(Exception ex){note("تعذر حفظ النموذج على الجهاز");}
+            })).show();
     }
     private void newDraft(){
         if(!usable()){note("افتح نموذج الدعوى أولاً");return;}
@@ -375,7 +394,10 @@ public final class MainActivity extends Activity {
     }
     private void restoreSnapshot(JSONObject draft){
         if(!usable()){note("افتح نموذج الدعوى المطابق أولاً");return;}
-        new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. جهّز الصفوف التالية وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
+        draft.remove("notes");
+        org.json.JSONArray items=draft.optJSONArray("fields");
+        if(items!=null)for(int i=0;i<items.length();i++)items.optJSONObject(i).remove("meta");
+        new AlertDialog.Builder(this).setTitle("استعادة المسودة").setMessage("تأكد أنك في نفس الحساب ونفس النموذج. قد تستبدل الاستعادة القيم الحالية. الملاحظات المحلية لا تنتقل. جهّز الصفوف التالية وأعد إرفاق الملفات يدوياً."+rowHint(draft)).setNegativeButton("إلغاء",null).setPositiveButton("استعادة",(d,w)->{
                 disarm();
                 note("جارٍ استعادة الحقول. انتظر حتى ينتهي التحقق");
                 restoreStep(draft,"parents",20,generation);

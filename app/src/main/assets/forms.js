@@ -36,10 +36,24 @@
   const matched = (f,el) => el && el.isConnected &&
     JSON.stringify(richMap.has(f.key)?el.innerText:read(el))===JSON.stringify(f.value);
   if (mode === "schema") return {fields:fields.map(e=>({id:e.id,name:e.name,type:e.type,required:e.required})), richEditors:rich.map(e=>({key:editorKey(e),type:"plain-text-editor"})), skipped: all.length-fields.length, unsupported:{fileInputs:document.querySelectorAll('input[type=file]').length, editors:editors.length-rich.length, frames:document.querySelectorAll('iframe').length}};
-  if (mode === "capture") return {page,rows,fields:fields.map(e=>({
-    key:identity(e),value:read(e)
-  })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText})))};
+  if (mode === "capture" || mode === "offline") return {page,rows,fields:fields.map(e=>({
+    key:identity(e),value:read(e),meta:mode==="offline"?{label:String(e.labels?.[0]?.textContent||e.placeholder||e.name||e.id).trim().slice(0,100),options:e.type==="select-one"?Array.from(e.options).filter(o=>!o.disabled||o.value===e.value).map(o=>[o.value,o.text]):undefined}:undefined
+  })).concat(rich.map(e=>({key:editorKey(e),value:e.innerText,meta:mode==="offline"?{label:JSON.parse(editorKey(e))[1]}:undefined})))};
   if (["restore","parents","verify"].includes(mode)) {
+    if(payload && payload.starter && payload.page==="local"){
+      if(!fields.some(e=>e.name==="Plaintiffs[0].LitName")||!fields.some(e=>e.name==="Defendants[0].LitName"))return {error:"page"};
+      if(!Array.isArray(payload.fields))return {error:"schema_changed"};
+      const subset=payload.fields.filter(f=>f.value!=="").map(f=>({...f}));
+      for(const f of subset){
+        const [kind,name,type]=JSON.parse(f.key);
+        if(kind==="rich-text"&&["lawsDetlsEditor","lawsResEditor","plaReqEditor"].includes(name))continue;
+        if(!/^(Plaintiffs|Defendants)\[\d+\]\.Lit(Name|Phone|Adres|Email)$|^(Plaintiffs|Defendants)\[\d+\]\.JobDet$/.test(name))return {error:"schema_changed"};
+        const found=fields.filter(e=>e.name===name && ["text","tel","email","textarea"].includes(e.type));
+        if(found.length!==1)return {error:"schema_changed"};
+        f.key=identity(found[0]);
+      }
+      payload={page,fields:subset,rows:payload.rows.slice(0,2)};
+    }
     if (!payload || payload.page !== page) return {error:"page"};
     const map = new Map(fields.map(e=>[identity(e),e]));
     // Dependent selects may be disabled while their parent is loading.
