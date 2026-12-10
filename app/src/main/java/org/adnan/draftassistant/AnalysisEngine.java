@@ -32,6 +32,9 @@ final class AnalysisEngine {
             for(int i=0;i<parts.length();i++){JSONObject part=parts.getJSONObject(i);if(!part.optBoolean("thought"))output.append(part.optString("text"));}
             result=new JSONObject(output.toString().trim());
         }
+        return verify(raw,result);
+    }
+    static Map<String,String> verify(String raw,JSONObject result){
         Map<String,String> verified=new LinkedHashMap<>();
         for(String k:new String[]{"plaintiff","defendant","subject","lawsDetlsEditor","lawsResEditor","plaReqEditor","plaintiffPhone","defendantPhone","plaintiffAddress","defendantAddress","plaintiffJob","defendantJob","plaintiffEmail","defendantEmail"}){
             Object item=result.opt(k);
