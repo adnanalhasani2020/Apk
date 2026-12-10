@@ -9,7 +9,6 @@ import android.net.Uri;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.webkit.*;
-import android.view.WindowManager;
 import android.widget.*;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -48,6 +47,7 @@ public final class MainActivity extends Activity {
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
     private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());return b;}
     @Override public void onCreate(Bundle b){
+        super.onCreate(b);
         store=new DraftStore(this);
         try(InputStream in=getAssets().open("forms.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
