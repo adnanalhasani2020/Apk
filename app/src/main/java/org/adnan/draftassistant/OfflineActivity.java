@@ -109,7 +109,7 @@ public final class OfflineActivity extends Activity {
         LinearLayout panel=box(false);panel.setPadding(dp(16),dp(8),dp(16),dp(8));
         label(panel,"Qwen3-0.6B Q4_K_M • نحو نصف جيجابايت. يعمل المحرك المدمج دون خادم بعد اكتمال التنزيل.",15,INK);
         TextView info=label(panel,"",14,INK);
-        ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);panel.addView(progress,-1,-2);
+        ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ModernDialog.progress(progress);panel.addView(progress,-1,-2);
         LinearLayout controls=box(true);panel.addView(controls,-1,-2);
         action(controls,"تنزيل",true,()->{
             if(prefs.getLong("id",-1)>=0){info.setText("يوجد تنزيل مسجل؛ راجع الحالة أو احذفه أولاً.");return;}
@@ -129,7 +129,7 @@ public final class OfflineActivity extends Activity {
                 if(file.exists()&&!file.delete()){info.setText("تعذر حذف الملف");return;}
                 prefs.edit().remove("id").apply();progress.setProgress(0);info.setText("لا يوجد تنزيل");
             }).show());
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إدارة النموذج المحلي").setView(panel).setNegativeButton("إغلاق",null).create();
+        AlertDialog dialog=ModernDialog.builder(this,"إدارة النموذج المحلي","Qwen • يعمل على جهازك").setView(panel).setNegativeButton("إغلاق",null).create();
         Runnable refresh=new Runnable(){public void run(){
             if(!dialog.isShowing()||isDestroyed())return;
             long key=prefs.getLong("id",-1);
@@ -146,13 +146,14 @@ public final class OfflineActivity extends Activity {
             }catch(Exception e){info.setText("تعذر قراءة حالة التنزيل");}
             timer.postDelayed(this,1000);
         }};
-        dialog.setOnDismissListener(d->timer.removeCallbacks(refresh));dialog.show();refresh.run();
+        dialog.setOnDismissListener(d->timer.removeCallbacks(refresh));dialog.show();ModernDialog.style(dialog);refresh.run();
     }
     private void importMenu(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
-        new AlertDialog.Builder(this).setTitle("مصدر نص الدعوى")
-            .setItems(new String[]{"اختيار ملف Word (DOCX)","كتابة أو لصق نص الدعوى","تنزيل وإعداد النموذج المحلي","إدارة مفاتيح Gemini"},(d,i)->{if(i==0)pickWord();else if(i==1)pasteCase();else if(i==2)modelHelp();else geminiSettings();})
-            .setNegativeButton("إلغاء",null).show();
+        ModernDialog.choose(this,"استيراد دعوى","اختر مصدر النص أو اضبط محركات التحليل",
+            new String[]{"ملف Word","كتابة أو لصق النص","النموذج المحلي","مفاتيح Gemini"},
+            new String[]{"استيراد مستند DOCX","إضافة النص الكامل مباشرة","تنزيل Qwen ومتابعة حالة النموذج","إضافة وإدارة مفاتيح API"},
+            new String[]{"W","¶","◉","✦"},(d,i)->{if(i==0)pickWord();else if(i==1)pasteCase();else if(i==2)modelHelp();else geminiSettings();});
     }
     private void pasteCase(){
         if(!save()||store.locked(id))return;
@@ -162,7 +163,7 @@ public final class OfflineActivity extends Activity {
         EditText input=new EditText(this);input.setSaveEnabled(false);input.setGravity(Gravity.TOP|Gravity.START);
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setMinLines(6);input.setMaxLines(12);input.setTextSize(16);
-        input.setHint("ألصق نص الدعوى هنا");input.setText(doc.optString("pendingImport"));panel.addView(input,-1,-2);
+        input.setHint("ألصق نص الدعوى هنا");input.setText(doc.optString("pendingImport"));panel.addView(input,-1,-2);ModernDialog.field(input);
         LinearLayout controls=box(true);
         action(controls,"لصق",false,()->{
             android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -171,7 +172,7 @@ public final class OfflineActivity extends Activity {
             if(clip!=null&&clip.getItemCount()>0){CharSequence value=clip.getItemAt(0).getText();if(value!=null)input.setText(value);}
         });
         panel.addView(controls,-1,-2);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إضافة نص الدعوى").setView(panel)
+        AlertDialog dialog=ModernDialog.builder(this,"إضافة نص الدعوى","احتفظ بالنص الأصلي ثم اختر طريقة التحليل").setView(panel)
             .setNegativeButton("إغلاق",null).setPositiveButton("حفظ وتحليل",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String raw=input.getText().toString();
@@ -180,7 +181,7 @@ public final class OfflineActivity extends Activity {
             try{doc.put("pendingImport",raw);dirty=true;if(!save())return;dialog.dismiss();chooseAnalysis(null,raw);}
             catch(Exception e){status.setText("تعذر حفظ النص");}
         }));
-        dialog.show();
+        dialog.show();ModernDialog.style(dialog);
     }
     private void pickWord(){
         if(store.locked(id)){status.setText("أنشئ دعوى جديدة أولاً");return;}
@@ -199,18 +200,18 @@ public final class OfflineActivity extends Activity {
             final AlertDialog[] vDismiss=new AlertDialog[1];
             for(int i=0;i<saved.length();i++){
                 final int index=i;JSONObject p=saved.getJSONObject(i);
-                LinearLayout row=box(true);
+                LinearLayout row=box(true);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(8),dp(10),dp(8));row.setBackground(bg(0xfff8fbfc,0xffd9e5e8));
                 label(row,"الحساب "+(i+1)+" • "+p.getString("model")+(i==profiles.nextIndex(saved.length())?" (التالي)":""),14,INK).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
                 action(row,"حذف",false,()->{
                     try{JSONArray updated=new JSONArray();for(int j=0;j<saved.length();j++)if(j!=index)updated.put(saved.getJSONObject(j));profiles.save(updated);status.setText("تم حذف المفتاح");vDismiss[0].dismiss();geminiSettings();}
                     catch(Exception e){status.setText("تعذر حفظ الإعدادات");}
-                });panel.addView(row,-1,-2);
+                });LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(8);panel.addView(row,rp);
             }
             EditText key=new EditText(this);key.setSaveEnabled(false);key.setSingleLine(true);
-            key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint("مفتاح API جديد");panel.addView(key,-1,-2);
-            EditText model=new EditText(this);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);
+            key.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);key.setHint("مفتاح API جديد");panel.addView(key,-1,-2);ModernDialog.field(key);
+            EditText model=new EditText(this);model.setSingleLine(true);model.setHint("اسم نموذج Gemini");panel.addView(model,-1,-2);ModernDialog.field(model);
             ScrollView view=new ScrollView(this);view.addView(panel);
-            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إدارة مفاتيح Gemini").setView(view).setNegativeButton("إغلاق",null).setPositiveButton("إضافة مفتاح",null).create();
+            AlertDialog dialog=ModernDialog.builder(this,"إدارة مفاتيح Gemini","مفاتيح مشفرة • تناوب تلقائي").setView(view).setNegativeButton("إغلاق",null).setPositiveButton("إضافة مفتاح",null).create();
             vDismiss[0]=dialog;
             dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 String k=key.getText().toString().trim(),m=model.getText().toString().trim();
@@ -220,16 +221,14 @@ public final class OfflineActivity extends Activity {
                     if(current.length()>=20){key.setError("الحد 20 مفتاحاً");return;}
                     current.put(new JSONObject().put("key",k).put("model",m));profiles.save(current);dialog.dismiss();geminiSettings();
                 }catch(Exception e){status.setText("تعذر حفظ المفتاح");}
-            }));dialog.show();
+            }));dialog.show();ModernDialog.style(dialog);
         }catch(Exception e){status.setText("تعذر قراءة إعدادات Gemini");}
     }
     private void chooseAnalysis(android.net.Uri uri,String pasted){
-        new AlertDialog.Builder(this).setTitle("طريقة تحليل الدعوى").setItems(new String[]{
-            "تحليل برمجي • دون إنترنت",
-            "نموذج محلي • llama-server على الجهاز",
-            "Gemini API • معالجة خارجية",
-            "Qwen • المحرك المدمج دون إنترنت"
-        },(d,mode)->{
+        ModernDialog.choose(this,"طريقة تحليل الدعوى","اختر المحرك المناسب لمعالجة النص",
+            new String[]{"التحليل البرمجي","خادم محلي","Gemini API","Qwen المدمج"},
+            new String[]{"دون إنترنت أو تنزيل نموذج","llama-server على الجهاز","معالجة خارجية تتطلب اتصالاً وموافقة","ذكاء اصطناعي محلي دون إنترنت"},
+            new String[]{"≡","⌘","✦","◉"},(d,mode)->{
             if(mode==0||mode==3){analyzeWord(uri,pasted,mode,null,null);return;}
             if(mode==2){
                 GeminiProfiles profiles=new GeminiProfiles(this);
@@ -261,18 +260,12 @@ public final class OfflineActivity extends Activity {
                     if(key.isEmpty()||(mode==2&&!m.matches("gemini-[a-zA-Z0-9.-]+"))){status.setText("أكمل إعدادات التحليل");return;}
                     analyzeWord(uri,pasted,mode,key,m);
                 }).show();
-        }).setNegativeButton("إلغاء",null).show();
+        });
     }
     private void analyzeWord(android.net.Uri uri,String pasted,int mode,String secret,String model){
         final String target=id;
         final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean(false);
-        final ProgressDialog progress=new ProgressDialog(this);
-        progress.setTitle("تحليل الدعوى");
-        progress.setMessage("تهيئة المحرك…");
-        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-        progress.setMax(100);
-        progress.setCancelable(false);
-        progress.setButton(DialogInterface.BUTTON_NEGATIVE,"إلغاء",(d,w)->{cancelled.set(true);status.setText("أُلغي التحليل • لم تُعدّل الحقول");});
+        final ModernDialog.AnalysisProgress progress=new ModernDialog.AnalysisProgress(this,()->{cancelled.set(true);status.setText("أُلغي التحليل • لم تُعدّل الحقول");});
         if(mode==3)progress.show();
         status.setText(mode==2?"جارٍ التحليل عبر Gemini":"جارٍ تحليل النص محلياً");
         new Thread(()->{
@@ -292,7 +285,7 @@ public final class OfflineActivity extends Activity {
                         String v=e.getValue();summary.append(v.length()>140?v.substring(0,140)+"…":v).append("\n\n");
                     }
                     if(sections.isEmpty())summary.append("لم نجد عناوين واضحة؛ سيُحفظ النص في الملاحظات فقط.");
-                    new AlertDialog.Builder(this).setTitle("مراجعة توزيع نص الدعوى").setMessage(summary.toString())
+                    ModernDialog.show(ModernDialog.builder(this,"مراجعة نتائج التحليل","تحقق من البيانات قبل اعتمادها").setMessage(summary.toString())
                         .setNegativeButton("إلغاء",null).setPositiveButton("استيراد إلى المسودة",(d,w)->{
                             if(!target.equals(id)||store.locked(id))return;
                             try{
@@ -323,7 +316,7 @@ public final class OfflineActivity extends Activity {
                                 dirty=true;boolean ok=save();render();
                                 status.setText(ok?"تم الاستيراد محلياً • راجع جميع الحقول":"تعذر الحفظ • لا تغلق الشاشة");
                             }catch(Exception e){status.setText("تعذر إكمال الاستيراد");}
-                        }).show();
+                        }));
                 });
             }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){if(progress.isShowing())progress.dismiss();if(!cancelled.get())status.setText("تعذر التحليل • تحقق من الملف وإعدادات المحرك أو اختر التحليل البرمجي");}});}
         }).start();
