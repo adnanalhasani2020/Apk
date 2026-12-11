@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
                     out.write(html.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
                 }
                 if(!temp.renameTo(archiveFile()))throw new java.io.IOException("rename");
-                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v19");
+                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v22");
             }catch(Exception ex){if(temp!=null)temp.delete();archiveVisit=-1;archiveStatus.setText("فشل حفظ الصفحة؛ اضغط لإعادة المحاولة");}
         });
         handler.postDelayed(()->{if(visit==pageVisit&&!archiveFile().isFile()){archiveVisit=-1;archiveStatus.setText("لم يتم حفظ الصفحة؛ اضغط لإعادة المحاولة");}},10000);
@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
             byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
             localForm.loadDataWithBaseURL("https://offline.invalid/",new String(out.toByteArray(),StandardCharsets.UTF_8),"text/html","UTF-8",null);
         }catch(Exception ex){localMode=false;localForm.setVisibility(android.view.View.GONE);web.setVisibility(android.view.View.VISIBLE);note("تعذر قراءة الصفحة المحفوظة");}
-        note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
+        if(localMode)note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
     }
     private static final String[] CASCADE={"Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"};
     private JSONObject localField(String name){
@@ -527,7 +527,7 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(4),dp(10),dp(4));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v21",18,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v22",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
         archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
@@ -541,7 +541,7 @@ public final class MainActivity extends Activity {
             if(!archiveFile().isFile()){note("لم تحفظ الصفحة بعد؛ افتح نموذج الوزارة بالإنترنت");return;}
             preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));
         });
-        savedPage.setTextSize(14);savedPage.setAllCaps(false);root.addView(savedPage,-1,dp(46));
+        savedPage.setTextSize(14);savedPage.setAllCaps(false);savedPage.setVisibility(android.view.View.VISIBLE);savedPage.setContentDescription("فتح صفحة الوزارة المحفوظة دون إنترنت");root.addView(savedPage,new LinearLayout.LayoutParams(-1,dp(52)));
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
