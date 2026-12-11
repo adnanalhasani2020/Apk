@@ -178,7 +178,7 @@ public final class MainActivity extends Activity {
             }
             localForm.evaluateJavascript(archiveScript+"("+view+","+store.locked(localId)+","+JSONObject.quote(archiveSession)+")",ok->{
                 if(!localMode)return;
-                if("true".equals(ok)){localForm.setVisibility(android.view.View.VISIBLE);note("صفحة الوزارة محفوظة • دون اتصال");}
+                if("true".equals(ok)){localForm.scrollTo(0,localForm.getScrollY());localForm.setVisibility(android.view.View.VISIBLE);note("صفحة الوزارة محفوظة • دون اتصال");}
                 else note("تعذر عرض النموذج المحفوظ؛ افتح الصفحة مجدداً بالإنترنت");
             });
         }catch(Exception ex){note("تعذر تعبئة الصفحة المحفوظة");}
@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
     private WebView archiveView(){
         WebView v=new WebView(this);
         WebSettings settings=v.getSettings();
-        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(false);v.setHorizontalScrollBarEnabled(false);
         settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
@@ -527,7 +527,7 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(4),dp(10),dp(4));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v19",18,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v20",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
         archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
@@ -536,6 +536,12 @@ public final class MainActivity extends Activity {
         Button toggle=new Button(this);toggle.setTextSize(14);toggle.setTextColor(0xffffffff);
         toggle.setBackground(ModernDialog.shape(this,0xff28495e,0,12));toggle.setMinHeight(dp(48));
         bar.addView(toggle,-2,-2);root.addView(bar,-1,-2);
+        Button savedPage=button("فتح الصفحة المحفوظة (بدون نت)",()->{
+            if(localMode){note("أنت تستخدم الصفحة المحفوظة الآن");return;}
+            if(!archiveFile().isFile()){note("لم تحفظ الصفحة بعد؛ افتح نموذج الوزارة بالإنترنت");return;}
+            preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));
+        });
+        savedPage.setTextSize(14);savedPage.setAllCaps(false);root.addView(savedPage,-1,dp(46));
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
@@ -561,7 +567,7 @@ public final class MainActivity extends Activity {
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
-        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
+        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(false);web.setHorizontalScrollBarEnabled(false);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
         WebView.setWebContentsDebuggingEnabled(false);
