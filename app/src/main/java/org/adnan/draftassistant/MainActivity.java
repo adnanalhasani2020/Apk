@@ -40,6 +40,35 @@ public final class MainActivity extends Activity {
     }
     private void records(int bucket){
         new RecordDialog(this,store,key->{
+            preserveNewBeforeOpen(()->openRecord(key));
+        },key->{if(key.equals(activeId)){autoPaused=true;disarm();}if(key.equals(source)){source=null;tracking=null;nonce=null;}}).browse(bucket);
+    }
+    private void preserveNewBeforeOpen(Runnable next){
+        if(busy||candidate!=null){note("انتظر اكتمال الحفظ أو الاستعادة ثم أعد المحاولة");return;}
+        if(!usable()||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){next.run();return;}
+        // An existing record must never be copied into a new draft.
+        if(linked||source!=null||tracking!=null){
+            if(activeId!=null&&store.bucket(activeId)==0&&!store.locked(activeId))capture(true,next);
+            else next.run();
+            return;
+        }
+        evaluate("offline",null,j->{
+            if(j.has("error")||j.optJSONArray("rows")==null){note("تعذر قراءة البيانات الحالية؛ لم يتم فتح سجل آخر");return;}
+            if(!hasTypedContent(j)){next.run();return;}
+            try{
+                if(j.toString().length()>500000)throw new IllegalStateException();
+                jSafe(j);
+                if(!store.duplicate(j)){
+                    String id=activeId==null?UUID.randomUUID().toString():activeId;
+                    store.save(id,j);
+                    getSharedPreferences("editor",0).edit().putString("lastDraft",id).commit();
+                    source=id;lastSaved=j.toString();
+                }
+                next.run();
+            }catch(Exception ex){note("تعذر حفظ البيانات الجديدة؛ لم يتم فتح سجل آخر");}
+        });
+    }
+    private void openRecord(String key){
             if(store.locked(key)){
                 try{
                     JSONObject data=store.load(key);
@@ -69,8 +98,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("فتح",(a,b)->{source=key;tracking=null;nonce=null;offered=false;routing=true;step=0;web.loadUrl(FORM);})
                     .setNegativeButton("إلغاء",null).show();
             };
-            if(activeId!=null)capture(true,show);else show.run();
-        },key->{if(key.equals(activeId))disarm();if(key.equals(source)){source=null;tracking=null;nonce=null;}}).browse(bucket);
+            show.run();
     }
 
     private String source, tracking, nonce, candidate;
@@ -215,10 +243,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,p);
     }
     private void webLibrary(){
-        ModernDialog.choose(this,"سجل الدعاوى","السجلات المحلية وحالة الرفع",
-            new String[]{"المسودات","المرفوعة","الفاشلة","للمراجعة","سجل النسخ"},
-            new String[]{"متابعة العمل","الدعاوى المحفوظة","إعادة مراجعة الفشل","النتائج غير المؤكدة","استعادة نسخ سابقة"},
-            new String[]{"≡","✓","!","?","↶"},(d,i)->{if(i==4)showDrafts();else records(i);});
+        records(-1);
     }
     private void webTools(){
         ModernDialog.choose(this,"أدوات الموقع","إدارة النموذج والاتصال",
