@@ -41,22 +41,27 @@ public final class MainActivity extends Activity {
             else archiveStatus.setText("لم يكتمل نموذج الدعوى. اضغط هنا لإعادة محاولة الحفظ");
         });
     }
-    private java.io.File archiveFile(){return new java.io.File(getFilesDir(),"ministry.mht");}
+    private java.io.File archiveFile(){return new java.io.File(getFilesDir(),"ministry-v19.html");}
     private void archivePage(){
         if(archiveVisit==pageVisit || !isMinistryForm(web.getUrl()))return;
-        java.io.File temp;
-        try{temp=java.io.File.createTempFile("ministry-", ".mht",getFilesDir());
-            if(!temp.delete())throw new java.io.IOException("temporary archive");}
-        catch(java.io.IOException ex){archiveStatus.setText("تعذر تخصيص مساحة لحفظ الصفحة. اضغط للمحاولة");return;}
         archiveVisit=pageVisit;
-        archiveStatus.setText("جارٍ حفظ صفحة الوزارة على الهاتف…");
         final long visit=pageVisit;
-        try{web.saveWebArchive(temp.getAbsolutePath(),false,path->{
-            if(visit!=pageVisit || isDestroyed()){temp.delete();return;}
-            if(path!=null && temp.getAbsolutePath().equals(path) && visit==pageVisit && isMinistryForm(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
-                archiveStatus.setText("تم حفظ صفحة الوزارة على الهاتف");
-            }else{temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
-        });}catch(RuntimeException ex){temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
+        archiveStatus.setText("جارٍ حفظ صفحة الوزارة الأصلية…");
+        evaluate("archiveHtml",null,j->{
+            if(visit!=pageVisit||isDestroyed())return;
+            java.io.File temp=null;
+            try{
+                String html=j.getString("html");
+                if(html.length()<200||html.length()>12000000)throw new java.io.IOException("size");
+                temp=java.io.File.createTempFile("ministry-", ".html",getFilesDir());
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){
+                    out.write(html.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
+                }
+                if(!temp.renameTo(archiveFile()))throw new java.io.IOException("rename");
+                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v19");
+            }catch(Exception ex){if(temp!=null)temp.delete();archiveVisit=-1;archiveStatus.setText("فشل حفظ الصفحة؛ اضغط لإعادة المحاولة");}
+        });
+        handler.postDelayed(()->{if(visit==pageVisit&&!archiveFile().isFile()){archiveVisit=-1;archiveStatus.setText("لم يتم حفظ الصفحة؛ اضغط لإعادة المحاولة");}},10000);
     }
     private long pageVisit;
     private JSONObject localDoc;
@@ -117,7 +122,10 @@ public final class MainActivity extends Activity {
         web.setVisibility(android.view.View.GONE);recovery.setVisibility(android.view.View.GONE);
         localForm.setVisibility(android.view.View.VISIBLE);
         archiveSession=UUID.randomUUID().toString();
-        localForm.loadUrl(Uri.fromFile(archiveFile()).toString());
+        try(InputStream in=new java.io.FileInputStream(archiveFile());ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
+            localForm.loadDataWithBaseURL("https://offline.invalid/",new String(out.toByteArray(),StandardCharsets.UTF_8),"text/html","UTF-8",null);
+        }catch(Exception ex){localMode=false;localForm.setVisibility(android.view.View.GONE);web.setVisibility(android.view.View.VISIBLE);note("تعذر قراءة الصفحة المحفوظة");}
         note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
     }
     private static final String[] CASCADE={"Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"};
@@ -180,14 +188,14 @@ public final class MainActivity extends Activity {
         WebSettings settings=v.getSettings();
         settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
         settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
-        settings.setAllowFileAccess(true);settings.setAllowContentAccess(false);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
         settings.setBlockNetworkLoads(true);settings.setJavaScriptEnabled(true);
         v.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
-                if(r.isForMainFrame() && Uri.fromFile(archiveFile()).equals(r.getUrl()))return null;
+                if(r.isForMainFrame() && "offline.invalid".equals(r.getUrl().getHost()))return null;
                 return new WebResourceResponse("text/plain","UTF-8",null);
             }
             @Override public void onPageFinished(WebView w,String url){if(localMode)renderLocal();}
@@ -519,10 +527,10 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(4),dp(10),dp(4));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة",18,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v19",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
-        archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl()))checkArchive(pageVisit,15);else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
+        archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
         info.addView(archiveStatus,-1,-2);
         bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         Button toggle=new Button(this);toggle.setTextSize(14);toggle.setTextColor(0xffffffff);
@@ -532,9 +540,9 @@ public final class MainActivity extends Activity {
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
         LinearLayout primary=new LinearLayout(this);
-        toolbarButton(primary,"المحرر المحلي",()->{if(activeId==null)finish();else capture(true,this::finish);},false);
+        toolbarButton(primary,"المحرر المحلي",()->{if(localMode){if(saveLocal())finish();}else if(activeId==null)finish();else capture(true,this::finish);},false);
         toolbarButton(primary,"حفظ مسودة",()->{if(localMode){saveLocal();return;}if(activeId==null)newDraft();else capture(true);},true);
-        toolbarButton(primary,"تعبئة المسودة",()->{if(source!=null)restore(source);else records(0);},false);
+        toolbarButton(primary,"تعبئة المسودة",()->{if(localMode)records(0);else if(source!=null)restore(source);else records(0);},false);
         controls.addView(primary,-1,-2);
         LinearLayout secondary=new LinearLayout(this);
         toolbarButton(secondary,"سجل الدعاوى",this::webLibrary,false);
@@ -637,7 +645,7 @@ public final class MainActivity extends Activity {
             }
         });
         note("الحفظ متوقف");
-        if(!network().equals("اتصال متاح"))offlineBrowser(source!=null&&!store.locked(source)?source:null);
+        if(physicallyOffline())offlineBrowser(source!=null&&!store.locked(source)?source:null);
         if(!localMode)openEntry();
     }
     private void failPage(String message){
