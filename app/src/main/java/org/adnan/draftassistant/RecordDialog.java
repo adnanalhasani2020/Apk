@@ -35,18 +35,30 @@ final class RecordDialog {
 
         LinearLayout panel=box(false);panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         panel.setPadding(dp(14),dp(10),dp(14),dp(6));panel.setBackground(bg(0xfff3f7fa,0));
-        TextView head=label(panel,"السجلات",16,INK);head.setTypeface(null,1);
+        panel.setFocusableInTouchMode(true);
+        LinearLayout header=box(true);header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(8),dp(4),dp(8),dp(4));header.setBackground(bg(0xff17334a,0));
+        LinearLayout heading=box(false);
+        label(heading,bucket<0?"سجل الدعاوى":titles[bucket],18,0xffffffff).setTypeface(null,1);
+        TextView head=label(heading,"السجلات • الأحدث أولاً",12,0xffd7e8ed);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        Button close=new Button(host);close.setText("إغلاق");close.setTextSize(13);close.setAllCaps(false);close.setTextColor(0xffffffff);close.setBackground(bg(0xff28495e,0));close.setContentDescription("إغلاق سجل الدعاوى");
+        header.addView(close,new LinearLayout.LayoutParams(dp(76),dp(44)));panel.addView(header,-1,-2);
         final int[] selected={bucket};
-        label(panel,"الأحدث أولاً • اضغط مطولاً للحذف من السجل المحلي",13,INK);
         
         EditText search=new EditText(host);search.setHint("بحث باسم المدعي أو المدعى عليه");search.setSingleLine(true);
         search.setSaveEnabled(false);search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);search.setCompoundDrawablePadding(dp(6));search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));ModernDialog.field(search);
         ScrollView list=new ScrollView(host);LinearLayout cards=box(false);list.addView(cards);
-        panel.addView(list,-1,(int)(host.getResources().getDisplayMetrics().heightPixels*.46));
+        list.setFillViewport(true);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout filters=box(true);
         panel.addView(filters,-1,-2);
         panel.addView(search,-1,-2);
-        AlertDialog dialog=ModernDialog.builder(host,bucket<0?"سجل الدعاوى":titles[bucket],"البحث وإدارة السجلات المحلية").setView(panel).setNegativeButton("إغلاق",null).create();
+        Dialog dialog=new Dialog(host);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(panel);
+        close.setOnClickListener(v->dialog.dismiss());
+        dialog.setCanceledOnTouchOutside(false);
         java.util.ArrayList<String[]> data=new java.util.ArrayList<>();
         Runnable draw=()->{
             cards.removeAllViews();String q=Cases.query(search.getText().toString());int count=0;
@@ -96,7 +108,7 @@ final class RecordDialog {
             for(int i=0;i<names.length;i++){
                 final int value=i-1;
                 Button filter=new Button(host);filter.setText(names[i]);filter.setTextSize(11);filter.setMinWidth(0);filter.setMinimumWidth(0);filter.setPadding(0,0,0,0);
-                filters.addView(filter,new LinearLayout.LayoutParams(0,dp(48),1));
+                filters.addView(filter,new LinearLayout.LayoutParams(0,dp(42),1));
                 filter.setTextColor(value==selected[0]?0xff00796d:INK);
                 filter.setOnClickListener(v->{selected[0]=value;for(int k=0;k<filters.getChildCount();k++)((Button)filters.getChildAt(k)).setTextColor(k-1==value?0xff00796d:INK);draw.run();});
             }
@@ -106,9 +118,19 @@ final class RecordDialog {
             public void onTextChanged(CharSequence s,int a,int b,int n){}
             public void afterTextChanged(Editable s){draw.run();}
         });
-        label(cards,"جارٍ قراءة الأسماء…",15,INK);search.setEnabled(false);dialog.show();ModernDialog.style(dialog);
+        label(cards,"جارٍ قراءة الأسماء…",15,INK);search.setEnabled(false);panel.requestFocus();
         Window window=dialog.getWindow();
-        if(window!=null){window.setLayout((int)(host.getResources().getDisplayMetrics().widthPixels*.94),-2);window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+        if(window!=null){
+            window.setBackgroundDrawable(bg(0xfff3f7fa,0));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM|WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        dialog.show();
+        if(window!=null){
+            window.setLayout(Math.min((int)(host.getResources().getDisplayMetrics().widthPixels*.96),dp(560)),WindowManager.LayoutParams.MATCH_PARENT);
+            window.setGravity(Gravity.CENTER);
+        }
         new Thread(()->{
             synchronized(store){
                 if(host.isDestroyed())return;
