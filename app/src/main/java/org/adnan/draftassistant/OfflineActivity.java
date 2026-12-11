@@ -133,7 +133,7 @@ public final class OfflineActivity extends Activity {
             try{
                 if(file.exists()){info.setText("يوجد ملف سابق؛ احذفه أولاً.");return;}
                 if(directory.getUsableSpace()<650000000L){info.setText("تحتاج إلى 650 ميجابايت مساحة متاحة على الأقل.");return;}
-                android.app.DownloadManager.Request req=new android.app.DownloadManager.Request(android.net.Uri.parse("https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"));
+                android.app.DownloadManager.Request req=new android.app.DownloadManager.Request(android.net.Uri.parse("https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf?download=true"));
                 req.setTitle("Qwen3-0.6B").setDescription("تنزيل نموذج الذكاء الاصطناعي المحلي").setAllowedOverMetered(true).setAllowedOverRoaming(false)
                     .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalFilesDir(this,"models",file.getName());
@@ -156,9 +156,10 @@ public final class OfflineActivity extends Activity {
                     long bytes=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                     long total=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
                     int state=cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+                    int reason=cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON));
                     int pct=total>0?(int)Math.min(100,bytes*100/total):0;progress.setProgress(pct);
                     String stateText=state==android.app.DownloadManager.STATUS_SUCCESSFUL?(validModel(file,total)?"اكتمل التنزيل • فحص أولي ناجح":"ملف غير صالح • احذف وأعد التنزيل"):state==android.app.DownloadManager.STATUS_FAILED?"فشل التنزيل • احذف وأعد المحاولة":state==android.app.DownloadManager.STATUS_PAUSED?"متوقف مؤقتاً • ينتظر الاتصال":"جارٍ التنزيل / الانتظار";
-                    info.setText(stateText+" • "+(bytes/1000000)+" MB"+(total>0?" / "+(total/1000000)+" MB ("+pct+"%)":""));
+                    info.setText(stateText+((state==android.app.DownloadManager.STATUS_FAILED||state==android.app.DownloadManager.STATUS_PAUSED)?" • رمز السبب: "+reason:"")+" • "+(bytes/1000000)+" MB"+(total>0?" / "+(total/1000000)+" MB ("+pct+"%)":""));
                 }else info.setText("التنزيل غير متاح • احذف السجل وأعد المحاولة");
             }catch(Exception e){info.setText("تعذر قراءة حالة التنزيل");}
             timer.postDelayed(this,1000);
