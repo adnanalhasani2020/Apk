@@ -167,6 +167,22 @@
           .da-panel .da-line label{white-space:normal!important;word-break:normal!important;max-width:100%!important}
           .da-meter{line-height:1.6;text-align:start}
         }`;
+      style.textContent+=`
+        @media(max-width:1100px){
+          html,body{max-width:100%!important;min-width:0!important}
+          .da-wrap{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+          .da-wrap.table-responsive,.da-wrap.table-responsive-sm,.da-wrap.table-responsive-md{width:100%!important;overflow:visible!important}
+          table.da-panel{display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:auto!important}
+          table.da-panel>tbody,table.da-panel>tfoot,.da-panel tr.da-line,.da-panel tr.da-line>td,.da-panel tr.da-line>th{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+          .da-panel .da-line>td>*,.da-panel .da-line>th>*{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
+          .da-panel .da-line .input-group{display:flex!important;flex-wrap:wrap!important;width:100%!important;max-width:100%!important}
+          .da-panel .da-line .input-group>*{min-width:0!important;max-width:100%!important}
+          .da-panel .da-line .input-group>input{flex:1 1 100%!important;width:100%!important}
+          .da-panel .da-line>td[data-da-title]::before{display:block!important;content:attr(data-da-title)!important}
+          .da-panel .da-line>td.da-existing::before{content:none!important}
+          .da-panel .da-line label,.da-panel .da-line small,.da-panel .da-line span{overflow-wrap:anywhere!important;white-space:normal!important}
+        }
+`;
       document.head.appendChild(style);
       const interactive='input:not([type=hidden]),select,textarea,button,a[href],[role=button],[onclick],[contenteditable=true]';
       const clean=s=>(s||"").replace(/\s+/g," ").trim();
@@ -207,8 +223,8 @@
         e.daMeter.classList.toggle("da-repeat",!limited&&native.length>0);
       }
       const fit=()=>{
-        for(const e of document.querySelectorAll('form input:not([type=hidden]),form textarea,form select,form [contenteditable=true]')){
-          if(!e.getClientRects().length||e.closest('[hidden],.modal,.dropdown-menu'))continue;
+        for(const e of document.querySelectorAll('input[name^="Plaintiffs["],input[name^="Defendants["],input[name^="Attachments["],select[name^="Plaintiffs["],select[name^="Defendants["],select[name^="Attachments["],form input:not([type=hidden]),form textarea,form select,form [contenteditable=true]')){
+          if(!e.getClientRects().length||e.closest('[hidden],.modal,.dropdown-menu')||e.type==="hidden")continue;
           for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement){
             p.classList.add("da-wrap");
             if(p.tagName==="TABLE")p.classList.add("da-panel");
