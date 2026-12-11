@@ -95,6 +95,12 @@ final class DraftStore extends SQLiteOpenHelper {
             if(m==null||m.isNull("context"))continue;
             org.json.JSONArray options=m.optJSONArray("options");
             if(options==null||options.length()==0)continue;
+            boolean populated=false;
+            for(int n=0;n<options.length();n++){org.json.JSONArray o=options.optJSONArray(n);if(o!=null&&!o.optString(0).isEmpty())populated=true;}
+            if(!populated)continue;
+            org.json.JSONArray parents=new org.json.JSONArray(m.getString("context"));
+            boolean complete=true;for(int n=0;n<parents.length();n++)if(parents.optString(n).isEmpty())complete=false;
+            if(!complete)continue;
             String name=Cases.key(f).optString(1);
             if(!name.equals("Lawsuit.Side1No")&&!name.equals("Lawsuit.Side2No"))continue;
             String k=name+":"+m.getString("context");
