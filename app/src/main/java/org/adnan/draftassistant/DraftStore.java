@@ -136,7 +136,7 @@ final class DraftStore extends SQLiteOpenHelper {
     List<Entry> list(){
         List<Entry> entries=new ArrayList<>();
         try(Cursor c=getReadableDatabase().query("drafts",new String[]{"id","updated"},null,null,null,null,"updated DESC")){
-            while(c.moveToNext())if(!OPTION_CACHE.equals(c.getString(0)))entries.add(new Entry(c.getString(0),c.getLong(1)));
+            while(c.moveToNext())if(!OPTION_CACHE.equals(c.getString(0))&&!"browser_template_v1".equals(c.getString(0)))entries.add(new Entry(c.getString(0),c.getLong(1)));
         }return entries;
     }
     static final class Version {
