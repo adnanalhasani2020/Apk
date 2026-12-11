@@ -167,17 +167,6 @@
           .da-panel .da-line label{white-space:normal!important;word-break:normal!important;max-width:100%!important}
           .da-meter{line-height:1.6;text-align:start}
         }`;
-      style.textContent+=`
-        @media(max-width:1100px){
-          html,body{width:100%!important;max-width:100%!important;overflow-x:hidden!important}
-          form,.table-responsive,.da-wrap{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
-          .table-responsive,.da-wrap:not(.input-group){overflow-x:visible!important}
-          table.da-panel{display:block!important;width:100%!important;min-width:0!important;max-width:100%!important}
-          .da-panel .da-line>td,.da-panel .da-line>th{width:100%!important;min-width:0!important;max-width:100%!important}
-          .da-wrap .input-group,.da-wrap .input-group>*{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
-          .da-panel :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
-          .da-panel .da-meter{width:auto!important;max-width:100%!important;white-space:normal!important}
-        }`;
       document.head.appendChild(style);
       const interactive='input:not([type=hidden]),select,textarea,button,a[href],[role=button],[onclick],[contenteditable=true]';
       const clean=s=>(s||"").replace(/\s+/g," ").trim();
