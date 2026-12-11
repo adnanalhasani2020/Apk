@@ -540,6 +540,10 @@ public final class MainActivity extends Activity {
             });
     }
 
+    private void openLocalEditor(String key){
+        android.content.Intent i=new android.content.Intent(this,OfflineActivity.class);
+        i.putExtra("editorDraft",key==null?"":key);startActivity(i);
+    }
     private void saveCurrentDraft(){
         if(localMode){saveLocal();return;}
         if(activeId==null)newDraft();else capture(true);
@@ -550,7 +554,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<names.length;i++)menu.getMenu().add(0,i, i,names[i]);
         menu.setOnMenuItemClickListener(item->{
             switch(item.getItemId()){
-                case 0: if(localMode){if(saveLocal()){setResult(RESULT_OK,new android.content.Intent().putExtra("draft",localId));finish();}}else preserveNewBeforeOpen(()->{if(source!=null)setResult(RESULT_OK,new android.content.Intent().putExtra("draft",source));finish();});break;
+                case 0: if(localMode){if(saveLocal())openLocalEditor(localId);}else preserveNewBeforeOpen(()->openLocalEditor(source));break;
                 case 1: saveCurrentDraft();break;
                 case 2: if(localMode)records(0);else if(source!=null)restore(source);else records(0);break;
                 case 3: webTools();break;
@@ -581,7 +585,7 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(3),dp(8),dp(3));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v25",15,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v26",15,0xffffffff,true));
         status=ModernDialog.text(this,"",12,0xffb9ebe1,false);status.setSingleLine(true);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",11,0xffffffff,false);archiveStatus.setSingleLine(true);
         archiveStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -594,7 +598,7 @@ public final class MainActivity extends Activity {
         options.setOnClickListener(v->showPortalOptions(options));
         bar.addView(options,new LinearLayout.LayoutParams(dp(44),dp(44)));root.addView(bar,-1,-2);
         source=getIntent().getStringExtra("draft");
-        if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
+        if(source==null&&!getIntent().getBooleanExtra("newCase",false)){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));LinearLayout footer=new LinearLayout(this);footer.setPadding(dp(10),dp(3),dp(10),dp(3));footer.setBackgroundColor(0xfff2f6fa);
@@ -687,8 +691,9 @@ public final class MainActivity extends Activity {
             }
         });
         note("الحفظ متوقف");
-        if(physicallyOffline())offlineBrowser(source!=null&&!store.locked(source)?source:null);
-        if(!localMode)openEntry();
+        if(source!=null&&store.locked(source)){offlineBrowser(source);if(!localMode)openRecord(source);}
+        else if(physicallyOffline())offlineBrowser(source);
+        if(!localMode&&(source==null||!store.locked(source)))openEntry();
     }
     private void failPage(String message){
         if(tracking!=null){store.mark(tracking,"unknown");message+=" • تحقق من قائمة الدعاوى قبل إعادة الإرسال";}
