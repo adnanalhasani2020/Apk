@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     }
     private void checkArchive(long visit,int retries){
         if(visit!=pageVisit || isDestroyed() || !usable() || !isMinistryForm(web.getUrl()) || archiveVisit==visit)return;
-        web.evaluateJavascript("!document.querySelector('input[type=password]') && !!document.getElementsByName('Plaintiffs[0].LitName').length && !!document.getElementsByName('Defendants[0].LitName').length",result->{
+        web.evaluateJavascript("!!document.getElementById('da-mobile') && !document.querySelector('input[type=password]') && !!document.getElementsByName('Plaintiffs[0].LitName').length && !!document.getElementsByName('Defendants[0].LitName').length",result->{
             if(visit!=pageVisit || isDestroyed() || !usable() || !isMinistryForm(web.getUrl()) || archiveVisit==visit)return;
             if("true".equals(result)){archivePage();return;}
             if(retries>0)handler.postDelayed(()->checkArchive(visit,retries-1),1000);
@@ -45,14 +45,15 @@ public final class MainActivity extends Activity {
     private void archivePage(){
         if(archiveVisit==pageVisit || !isMinistryForm(web.getUrl()))return;
         java.io.File temp;
-        try{temp=java.io.File.createTempFile("ministry-", ".mht",getFilesDir());}
+        try{temp=java.io.File.createTempFile("ministry-", ".mht",getFilesDir());
+            if(!temp.delete())throw new java.io.IOException("temporary archive");}
         catch(java.io.IOException ex){archiveStatus.setText("تعذر تخصيص مساحة لحفظ الصفحة. اضغط للمحاولة");return;}
         archiveVisit=pageVisit;
         archiveStatus.setText("جارٍ حفظ صفحة الوزارة على الهاتف…");
         final long visit=pageVisit;
         try{web.saveWebArchive(temp.getAbsolutePath(),false,path->{
             if(visit!=pageVisit || isDestroyed()){temp.delete();return;}
-            if(path!=null && visit==pageVisit && isMinistryForm(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
+            if(path!=null && temp.getAbsolutePath().equals(path) && visit==pageVisit && isMinistryForm(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
                 archiveStatus.setText("تم حفظ صفحة الوزارة على الهاتف");
             }else{temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
         });}catch(RuntimeException ex){temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
@@ -114,7 +115,7 @@ public final class MainActivity extends Activity {
         }catch(Exception ex){note("لا توجد نسخة محلية؛ افتح نموذج الوزارة مرة واحدة بالإنترنت");return;}
         localMode=true;autoPaused=true;disarm();
         web.setVisibility(android.view.View.GONE);recovery.setVisibility(android.view.View.GONE);
-        localForm.setVisibility(android.view.View.INVISIBLE);
+        localForm.setVisibility(android.view.View.VISIBLE);
         archiveSession=UUID.randomUUID().toString();
         localForm.loadUrl(Uri.fromFile(archiveFile()).toString());
         note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
@@ -169,7 +170,7 @@ public final class MainActivity extends Activity {
             }
             localForm.evaluateJavascript(archiveScript+"("+view+","+store.locked(localId)+","+JSONObject.quote(archiveSession)+")",ok->{
                 if(!localMode)return;
-                if("true".equals(ok))localForm.setVisibility(android.view.View.VISIBLE);
+                if("true".equals(ok)){localForm.setVisibility(android.view.View.VISIBLE);note("صفحة الوزارة محفوظة • دون اتصال");}
                 else note("تعذر عرض النموذج المحفوظ؛ افتح الصفحة مجدداً بالإنترنت");
             });
         }catch(Exception ex){note("تعذر تعبئة الصفحة المحفوظة");}
@@ -322,7 +323,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void layoutPage(){
-        evaluate("identify",null,j->{
+        evaluate("layout",null,j->{
             if("auth".equals(j.optString("error"))){
                 loginPage=true;step=0;
                 note("سجل الدخول إلى موقع الوزارة أولاً");
@@ -338,7 +339,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("webSession",0).edit().putBoolean("formReached",true).apply();
             CookieManager.getInstance().flush();
             routing=false;
-            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);}}catch(Exception ignored){}});
+            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);store.cacheOptions(snapshot);checkArchive(pageVisit,15);}}catch(Exception ignored){}});
             String path=j.optString("path");
             if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
@@ -421,7 +422,40 @@ public final class MainActivity extends Activity {
     private android.widget.ProgressBar progress;
     private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);autoCapture();checkResult();learnBrowserOptions();handler.postDelayed(this,500);}}};
+    private boolean switchingOffline;
+    private boolean physicallyOffline(){
+        ConnectivityManager c=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        NetworkCapabilities n=c.getNetworkCapabilities(c.getActiveNetwork());
+        return n==null || !n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+    private void switchOnDisconnect(){
+        if(localMode||switchingOffline||!usable()||!isMinistryForm(web.getUrl())||!physicallyOffline()||!archiveFile().isFile()||busy||candidate!=null)return;
+        switchingOffline=true;
+        final long visit=pageVisit;
+        evaluate("offline",null,j->{
+            switchingOffline=false;
+            if(visit!=pageVisit||localMode||!physicallyOffline()||j.has("error")||j.optJSONArray("fields")==null)return;
+            try{
+                String id=activeId!=null?activeId:source;
+                if(id!=null&&store.locked(id)){offlineBrowser(id);return;}
+                cacheBrowserTemplate(j);
+                if(hasValues(j)){
+                    if(id==null)id=UUID.randomUUID().toString();
+                    jSafe(j);
+                    if(j.toString().length()>500000)throw new IllegalStateException();
+                    if(linked&&source!=null&&source.equals(id)){
+                        JSONObject root=store.load(id);root.put("webBackup",j);store.save(id,root);
+                    }else store.save(id,j);
+                    getSharedPreferences("editor",0).edit().putString("lastDraft",id).commit();
+                }
+                final int position=web.getScrollY();
+                offlineBrowser(id);
+                if(localMode)localForm.postDelayed(()->{if(localMode)localForm.scrollTo(0,position);},700);
+            }catch(Exception ex){note("تعذر نقل البيانات؛ أبقينا الصفحة الحالية");}
+        });
+        handler.postDelayed(()->switchingOffline=false,2500);
+    }
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);switchOnDisconnect();if(!switchingOffline&&!localMode){autoCapture();checkResult();learnBrowserOptions();}handler.postDelayed(this,500);}}};
     private boolean trusted(String u){
         if(u==null)return false;
         Uri a=Uri.parse(u);
@@ -565,16 +599,15 @@ public final class MainActivity extends Activity {
                 checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
                 loadingUrl=u;
                 recovery.setVisibility(android.view.View.GONE);
-                w.setVisibility(android.view.View.VISIBLE);
+                if(!localMode)w.setVisibility(android.view.View.VISIBLE);
                 if(!trusted(u)){w.stopLoading();failPage("عنوان غير مسموح");return;}
                 progress.setVisibility(android.view.View.VISIBLE);note("جارٍ فتح الموقع...");
             }
             @Override public void onPageFinished(WebView w,String u){
                 progress.setVisibility(android.view.View.GONE);
-                if(pageFailed)return;
+                if(pageFailed||localMode)return;
                 ready=trusted(u);
                 if(ready&&u.equals(w.getUrl())){
-                    checkArchive(pageVisit,15);
                     layoutPage();checkResult();
                     long t=generation;handler.postDelayed(()->{if(usable()&&generation==t&&!isDestroyed())layoutPage();},1600);
                 }
