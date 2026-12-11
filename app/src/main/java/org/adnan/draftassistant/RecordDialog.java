@@ -35,46 +35,72 @@ final class RecordDialog {
 
         LinearLayout panel=box(false);panel.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         panel.setPadding(dp(14),dp(10),dp(14),dp(6));panel.setBackground(bg(0xfff3f7fa,0));
-        TextView head=label(panel,"السجلات",16,hues[bucket]);head.setTypeface(null,1);
-        label(panel,new String[]{"اختر مسودة لمتابعة إدخال البيانات","سجلات هذا الجهاز المؤكدة فقط","اختر دعوى لمراجعتها قبل إعادة المحاولة","راجع النتيجة قبل إعادة الرفع"}[bucket],13,INK);
+        TextView head=label(panel,"السجلات",16,INK);head.setTypeface(null,1);
+        final int[] selected={bucket};
+        label(panel,"الأحدث أولاً • اضغط مطولاً للحذف من السجل المحلي",13,INK);
         
         EditText search=new EditText(host);search.setHint("بحث باسم المدعي أو المدعى عليه");search.setSingleLine(true);
-        search.setSaveEnabled(false);search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);search.setCompoundDrawablePadding(dp(6));search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));panel.addView(search,-1,-2);ModernDialog.field(search);
+        search.setSaveEnabled(false);search.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search,0,0,0);search.setCompoundDrawablePadding(dp(6));search.setTextSize(15);search.setPadding(dp(12),dp(10),dp(12),dp(10));search.setBackground(bg(0xffffffff,0xffccdbe2));ModernDialog.field(search);
         ScrollView list=new ScrollView(host);LinearLayout cards=box(false);list.addView(cards);
         panel.addView(list,-1,(int)(host.getResources().getDisplayMetrics().heightPixels*.46));
-        AlertDialog dialog=ModernDialog.builder(host,titles[bucket],"البحث وإدارة السجلات المحلية").setView(panel).setNegativeButton("إغلاق",null).create();
+        LinearLayout filters=box(true);
+        panel.addView(filters,-1,-2);
+        panel.addView(search,-1,-2);
+        AlertDialog dialog=ModernDialog.builder(host,bucket<0?"سجل الدعاوى":titles[bucket],"البحث وإدارة السجلات المحلية").setView(panel).setNegativeButton("إغلاق",null).create();
         java.util.ArrayList<String[]> data=new java.util.ArrayList<>();
         Runnable draw=()->{
             cards.removeAllViews();String q=Cases.query(search.getText().toString());int count=0;
             for(String[] row:data){
-                if(!Cases.query(row[1]+" "+row[2]).contains(q))continue;
+                int kind=Integer.parseInt(row[5]);
+                if(selected[0]>=0&&kind!=selected[0])continue;
+                if(!Cases.query(row[1]+" "+row[2]+" "+row[3]).contains(q))continue;
                 count++;LinearLayout tile=box(false);tile.setPadding(dp(10),dp(4),dp(10),dp(9));
-                tile.setBackground(bg(0xffffffff,hues[bucket]));
-                TextView badge=label(tile,new String[]{"مسودة","مرفوعة","فشل الحفظ","بانتظار التحقق"}[bucket]+"   •   "+row[3],12,hues[bucket]);
-                badge.setBackground(bg(new int[]{0xffeaf1ff,0xffdcf5ed,0xffffeeee,0xfffff3d9}[bucket],0));badge.setPadding(dp(9),dp(4),dp(9),dp(4));
+                tile.setBackground(bg(0xffffffff,hues[kind]));
+                TextView badge=label(tile,new String[]{"مسودة","مرفوعة","فشل الحفظ","بانتظار التحقق"}[kind]+"   •   "+row[3],12,hues[kind]);
+                badge.setBackground(bg(new int[]{0xffeaf1ff,0xffdcf5ed,0xffffeeee,0xfffff3d9}[kind],0));badge.setPadding(dp(9),dp(4),dp(9),dp(4));
                 LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(10);cards.addView(tile,p);
                 label(tile,row[1].isEmpty()?"بدون اسم مدعٍ":row[1],21,INK).setTypeface(null,1);
                 label(tile,"المدعى عليه • "+(row[2].isEmpty()?"غير محدد":row[2]),14,INK);
                 label(tile,row[4]+"   •   "+row[0].substring(0,8),12,0xff52657b);
                 tile.setFocusable(true);tile.setOnClickListener(v->{
+                    new AlertDialog.Builder(host).setTitle("تأكيد فتح الدعوى")
+                    .setMessage("فتح دعوى "+row[1]+"؟ سيتم الاحتفاظ بالبيانات الجديدة غير المحفوظة قبل الانتقال.")
+                    .setNegativeButton("إلغاء",null).setPositiveButton("فتح",(confirm,which)->{
                     dialog.dismiss();
-                    if(bucket==3){
+                    if(kind==3){
                         new AlertDialog.Builder(host).setTitle("تحقق من قائمة الدعاوى أولاً")
                             .setMessage("هل تأكدت من النتيجة في حساب الوزارة؟ لن تُرسل بيانات من هنا.")
                             .setPositiveButton("تأكدت من الحفظ",(a,b)->{store.mark(row[0],"manualYes");open.run(row[0]);})
                             .setNegativeButton("تأكدت من الفشل",(a,b)->{store.mark(row[0],"manualNo");open.run(row[0]);})
                             .setNeutralButton("عرض فقط",(a,b)->open.run(row[0])).show();
                     }else open.run(row[0]);
+                    }).show();
                 });
-                if(bucket==0||bucket==2)tile.setOnLongClickListener(v->{
-                    new AlertDialog.Builder(host).setMessage("حذف المسودة وكل نسخها؟").setNegativeButton("إلغاء",null)
-                      .setPositiveButton("حذف",(a,b)->{store.delete(row[0]);dialog.dismiss();deleted.run(row[0]);}).show();
+                tile.setOnLongClickListener(v->{
+                    new AlertDialog.Builder(host).setTitle("تأكيد الحذف")
+                      .setMessage(kind==1||kind==3?"إزالة الدعوى من العرض المحلي فقط؟ سيبقى سجل الحماية لمنع إعادة الرفع.":"حذف الدعوى المحلية وكل نسخها؟ لا يؤثر ذلك على موقع الوزارة.")
+                      .setNegativeButton("إلغاء",null)
+                      .setPositiveButton("حذف",(a,b)->{
+                          if(kind==1||kind==3)host.getSharedPreferences("hiddenWebRecords",0).edit().putBoolean(row[0],true).apply();
+                          else store.delete(row[0]);
+                          data.remove(row);deleted.run(row[0]);search.setText(search.getText().toString());
+                      }).show();
                     return true;
                 });
             }
             head.setText("عدد النتائج: "+count);
             if(count==0)label(cards,q.isEmpty()?"لا توجد سجلات في هذه القائمة بعد":"لم نجد اسمًا مطابقًا",15,INK).setGravity(Gravity.CENTER);list.scrollTo(0,0);
         };
+        if(bucket<0){
+            String[] names={"الكل","مسودة","ناجحة","فاشلة","للمراجعة"};
+            for(int i=0;i<names.length;i++){
+                final int value=i-1;
+                Button filter=new Button(host);filter.setText(names[i]);filter.setTextSize(11);filter.setMinWidth(0);filter.setMinimumWidth(0);filter.setPadding(0,0,0,0);
+                filters.addView(filter,new LinearLayout.LayoutParams(0,dp(48),1));
+                filter.setTextColor(value==selected[0]?0xff00796d:INK);
+                filter.setOnClickListener(v->{selected[0]=value;for(int k=0;k<filters.getChildCount();k++)((Button)filters.getChildAt(k)).setTextColor(k-1==value?0xff00796d:INK);draw.run();});
+            }
+        }
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int n){}
             public void onTextChanged(CharSequence s,int a,int b,int n){}
@@ -87,10 +113,11 @@ final class RecordDialog {
             synchronized(store){
                 if(host.isDestroyed())return;
                 for(DraftStore.Entry e:store.list()){
-                    if(store.bucket(e.id)!=bucket)continue;
+                    if(bucket>=0&&store.bucket(e.id)!=bucket)continue;
+                    if(bucket<0&&host.getSharedPreferences("hiddenWebRecords",0).getBoolean(e.id,false))continue;
                     try{
                         JSONObject item=store.load(e.id);if(item.optJSONObject("webBackup")!=null)item=item.optJSONObject("webBackup");
-                        data.add(new String[]{e.id,Cases.names(item,0),Cases.names(item,1),java.text.DateFormat.getDateInstance().format(new Date(e.updated)),store.outcome(e.id)});
+                        data.add(new String[]{e.id,Cases.names(item,0),Cases.names(item,1),java.text.DateFormat.getDateTimeInstance().format(new Date(e.updated)),store.outcome(e.id),Integer.toString(store.bucket(e.id))});
                     }catch(Exception ignored){}
                 }
             }
