@@ -27,12 +27,34 @@ public final class MainActivity extends Activity {
     private JSONObject localDoc;
     private String localId;
     private boolean localDirty,localMode;
+    private long lastOptionsPoll;
+    private String previousOptionsFingerprint;
+    private void learnBrowserOptions(){
+        if(!usable()||busy||candidate!=null||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath()))return;
+        long now=android.os.SystemClock.elapsedRealtime();if(now-lastOptionsPoll<1600)return;lastOptionsPoll=now;
+        evaluate("offline",null,j->{
+            try{
+                org.json.JSONArray fields=j.optJSONArray("fields");if(fields==null)return;
+                org.json.JSONArray fingerprint=new org.json.JSONArray();
+                for(int i=0;i<fields.length();i++){
+                    JSONObject f=fields.getJSONObject(i),meta=f.optJSONObject("meta");
+                    if(meta!=null&&meta.optJSONArray("options")!=null)fingerprint.put(new org.json.JSONArray().put(f.optString("key")).put(meta.optString("context")).put(meta.optJSONArray("options")));
+                }
+                String current=fingerprint.toString();
+                if(current.equals(previousOptionsFingerprint)){store.cacheOptions(j);cacheBrowserTemplate(j);}
+                previousOptionsFingerprint=current;
+            }catch(Exception ignored){}
+        });
+    }
     private final Runnable localSave=()->saveLocal();
     private void cacheBrowserTemplate(JSONObject snapshot){
         try{
             if(snapshot.has("error")||snapshot.optJSONArray("rows")==null||snapshot.getJSONArray("rows").optInt(0)<1||snapshot.getJSONArray("rows").optInt(1)<1)return;
             JSONObject blank=Cases.blank(snapshot);
-            if(blank.toString().length()<500000)store.save("browser_template_v1",blank);
+            if(blank.toString().length()<500000){
+                try{if(blank.toString().equals(store.load("browser_template_v1").toString()))return;}catch(Exception ignored){}
+                store.save("browser_template_v1",blank);
+            }
         }catch(Exception ignored){}
     }
     private boolean saveLocal(){
@@ -60,11 +82,50 @@ public final class MainActivity extends Activity {
         localForm.setVisibility(android.view.View.VISIBLE);renderLocal();
         note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
     }
+    private static final String[] CASCADE={"Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"};
+    private JSONObject localField(String name){
+        org.json.JSONArray fields=localDoc.optJSONArray("fields");
+        if(fields!=null)for(int i=0;i<fields.length();i++)try{JSONObject f=fields.getJSONObject(i);if(name.equals(Cases.key(f).optString(1)))return f;}catch(Exception ignored){}
+        return null;
+    }
+    private int cascadeIndex(String name){return java.util.Arrays.asList(CASCADE).indexOf(name);}
+    private String localContext(int index){
+        org.json.JSONArray context=new org.json.JSONArray();
+        for(int i=0;i<index;i++){JSONObject f=localField(CASCADE[i]);context.put(f==null?"":f.optString("value"));}
+        return context.toString();
+    }
+    private org.json.JSONArray localOptions(JSONObject f,String name){
+        JSONObject meta=f.optJSONObject("meta");
+        int index=cascadeIndex(name);
+        if(index>0){
+            String context=localContext(index);
+            org.json.JSONArray cached=store.cachedOptions(name,context);
+            if(cached.length()>0)return cached;
+            if(meta!=null&&context.equals(meta.optString("context"))&&meta.optJSONArray("options")!=null)return meta.optJSONArray("options");
+            return new org.json.JSONArray();
+        }
+        return meta!=null&&meta.optJSONArray("options")!=null?meta.optJSONArray("options"):new org.json.JSONArray();
+    }
+    private void selectLocal(JSONObject field,String name,String value){
+        if(!localMode||store.locked(localId)||value.equals(field.optString("value")))return;
+        localChange(field,value);
+        int index=cascadeIndex(name);
+        if(index<0)return;
+        try{
+            for(int i=index+1;i<CASCADE.length;i++){
+                JSONObject child=localField(CASCADE[i]);if(child==null)continue;
+                child.put("value","");
+                JSONObject meta=child.optJSONObject("meta");
+                if(meta!=null){org.json.JSONArray options=localOptions(child,CASCADE[i]);meta.put("context",localContext(i));meta.put("options",options);}
+            }
+            localDirty=true;int y=localForm.getScrollY();renderLocal();localForm.post(()->localForm.scrollTo(0,y));
+        }catch(Exception ex){note("تعذر تحديث الخيارات التابعة");}
+    }
     private void renderLocal(){
         localForm.removeAllViews();
         LinearLayout panel=ModernDialog.column(this);panel.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);panel.setPadding(dp(12),dp(8),dp(12),dp(12));localForm.addView(panel);
         panel.addView(ModernDialog.text(this,"نموذج الوزارة • نسخة محلية",20,ModernDialog.INK,true));
-        panel.addView(ModernDialog.text(this,"الخيارات من آخر زيارة؛ القوائم التابعة قد تحتاج اتصالاً. لا رفع ولا مرفقات في هذا الوضع.",13,ModernDialog.INK,false));
+        panel.addView(ModernDialog.text(this,"القوائم التابعة تتغير وفق الخيارات المحفوظة لكل اختيار. الخيارات غير المخزنة تحتاج اتصالاً. لا رفع في هذا الوضع.",13,ModernDialog.INK,false));
         boolean locked=store.locked(localId);
         LinearLayout tools=new LinearLayout(this);
         toolbarButton(tools,"دعوى جديدة",()->offlineBrowser(null),false);
@@ -84,12 +145,13 @@ public final class MainActivity extends Activity {
                 if("checkbox".equals(type)||"radio".equals(type)){
                     CheckBox check=new CheckBox(this);check.setChecked(f.optBoolean("value"));check.setEnabled(!locked);panel.addView(check);
                     check.setOnCheckedChangeListener((v,c)->localChange(f,c));
-                }else if("select-one".equals(type)&&meta!=null&&meta.optJSONArray("options")!=null){
-                    org.json.JSONArray options=meta.getJSONArray("options");java.util.ArrayList<String> values=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
-                    for(int n=0;n<options.length();n++){org.json.JSONArray o=options.optJSONArray(n);if(o!=null){values.add(o.optString(0));labels.add(o.optString(1));}}
+                }else if("select-one".equals(type)){
+                    org.json.JSONArray options=localOptions(f,name);java.util.ArrayList<String> values=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+                    values.add("");labels.add(options.length()==0?"خيارات غير محفوظة • يلزم الاتصال":"اختر");
+                    for(int n=0;n<options.length();n++){org.json.JSONArray o=options.optJSONArray(n);if(o!=null&&!values.contains(o.optString(0))){values.add(o.optString(0));labels.add(o.optString(1));}}
                     if(!values.contains(f.optString("value"))){values.add(0,f.optString("value"));labels.add(0,f.optString("value"));}
-                    Spinner spinner=new Spinner(this);spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));spinner.setSelection(values.indexOf(f.optString("value")));spinner.setEnabled(!locked);panel.addView(spinner);
-                    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> a){}public void onItemSelected(android.widget.AdapterView<?> a,android.view.View v,int pos,long id){if(!values.get(pos).equals(f.optString("value")))localChange(f,values.get(pos));}});
+                    Spinner spinner=new Spinner(this);spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));spinner.setSelection(values.indexOf(f.optString("value")));spinner.setEnabled(!locked&&options.length()>0);panel.addView(spinner);
+                    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> a){}public void onItemSelected(android.widget.AdapterView<?> a,android.view.View v,int pos,long id){if(spinner.isAttachedToWindow()&&spinner.isEnabled()&&!values.get(pos).equals(f.optString("value")))selectLocal(f,name,values.get(pos));}});
                 }else{
                     EditText edit=new EditText(this);edit.setText(f.optString("value"));edit.setTextSize(15);edit.setEnabled(!locked);edit.setSingleLine(!("textarea".equals(type)||"rich-text".equals(k.optString(0))));ModernDialog.field(edit);panel.addView(edit,-1,-2);
                     edit.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int n){}public void onTextChanged(CharSequence s,int a,int b,int c){localChange(f,s.toString());}public void afterTextChanged(android.text.Editable e){}});
@@ -224,7 +286,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("webSession",0).edit().putBoolean("formReached",true).apply();
             CookieManager.getInstance().flush();
             routing=false;
-            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){store.cacheOptions(snapshot);cacheBrowserTemplate(snapshot);}}catch(Exception ignored){}});
+            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);}}catch(Exception ignored){}});
             String path=j.optString("path");
             if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
@@ -307,7 +369,7 @@ public final class MainActivity extends Activity {
     private android.widget.ProgressBar progress;
     private String pendingSchema;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);autoCapture();checkResult();handler.postDelayed(this,500);}}};
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);autoCapture();checkResult();learnBrowserOptions();handler.postDelayed(this,500);}}};
     private boolean trusted(String u){
         if(u==null)return false;
         Uri a=Uri.parse(u);
@@ -575,7 +637,7 @@ public final class MainActivity extends Activity {
             busy=false;
             if(j.has("error")||j.optJSONArray("rows")==null||j.optJSONArray("rows").optInt(0)<1||j.optJSONArray("rows").optInt(1)<1){disarm();note("افتح نموذج الدعوى وأظهر بيانات الطرفين");return;}
             if(j.optJSONArray("fields")==null||j.optJSONArray("fields").length()==0){note("لم توجد حقول مدعومة");return;}
-            try{store.cacheOptions(j);}catch(Exception ignored){}
+            // Dependent options are learned only from stable browser snapshots.
             String current=j.toString();
             if(lastSaved!=null && !hasValues(j)){note("النموذج فارغ؛ احتفظنا بآخر مسودة");return;}
             if(current.equals(lastSaved)){if(manual)note("لا تغييرات؛ المسودة محفوظة");if(afterSave!=null)afterSave.run();return;}
