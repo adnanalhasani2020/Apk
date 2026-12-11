@@ -1,5 +1,9 @@
 // Bind draft values to the ministry's archived DOM. Keep its styles and layout.
 (function (doc, locked, session) {
+  document.documentElement.style.overflowY="auto";
+  document.body.style.overflowY="auto";
+  document.body.classList.remove("modal-open");
+  document.querySelectorAll(".modal-backdrop,.blockUI,.loading-overlay,.preloader").forEach(e=>e.remove());
   const call = (operation, payload) => ArchiveDraft.record(session, JSON.stringify([operation, payload]));
   for (const [side, group] of ["Plaintiffs", "Defendants"].entries()) {
     const first = document.getElementsByName(group + "[0].LitName")[0];
@@ -33,6 +37,7 @@
     if (id === "rich-text") {el.contentEditable = String(!locked); el.textContent = field.value;}
     else {
       el.disabled = locked;
+      if(!locked && el.type!=="file")el.readOnly=false;
       if (type === "radio" || type === "checkbox") el.checked = field.value === true;
       else if (type === "select-multiple") {
         for (const o of el.options) o.selected = (field.value || []).includes(o.value);
@@ -62,7 +67,7 @@
     const b = e.target.closest("button,a,input[type=submit],input[type=button]");
     if (!b) return;
     e.preventDefault();
-    const text = [b.textContent,b.value,b.id,b.getAttribute("onclick")].join(" ").replace(/[إأآ]/g,"ا");
+    const text = [b.textContent,b.value,b.id,b.getAttribute("data-da-action")].join(" ").replace(/[إأآ]/g,"ا");
     if (!locked && /addDefendant|اضافة\s*مدع[ىي]?\s*عليه/i.test(text)) call("append",1);
     else if (!locked && /addPlaintiff|اضافة\s*مدع/i.test(text)) call("append",0);
   };
