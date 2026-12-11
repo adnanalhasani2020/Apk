@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
     private WebView archiveView(){
         WebView v=new WebView(this);
         WebSettings settings=v.getSettings();
-        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(false);v.setHorizontalScrollBarEnabled(false);
+        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
@@ -527,7 +527,7 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(4),dp(10),dp(4));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v20",18,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v21",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
         archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
