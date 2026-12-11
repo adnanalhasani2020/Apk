@@ -30,5 +30,5 @@ jobs:
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: draft-assistant-v24-${{ github.sha }}
+          name: draft-assistant-v25-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
