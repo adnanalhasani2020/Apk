@@ -259,7 +259,7 @@ public final class MainActivity extends Activity {
         if(!usable()||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){next.run();return;}
         // An existing record must never be copied into a new draft.
         if(linked||source!=null||tracking!=null){
-            if(activeId!=null&&store.bucket(activeId)==0&&!store.locked(activeId))capture(true,next);
+            if(activeId!=null&&!store.locked(activeId))capture(true,next);
             else next.run();
             return;
         }
@@ -479,7 +479,7 @@ public final class MainActivity extends Activity {
         return n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"اتصال متاح":"الاتصال غير مؤكد";
     }
     private String lastNote="الحفظ متوقف";
-    private void note(String s){boolean changed=!s.equals(lastNote);lastNote=s;refreshPortalStatus();if(changed&&status!=null)Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    private void note(String s){boolean changed=!s.equals(lastNote);lastNote=s;refreshPortalStatus();if(changed&&status!=null&&!s.startsWith("محفوظ محلياً:"))Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
     private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(0xffffffff);b.setBackgroundColor(0xff006c63);b.setPadding(24,8,24,8);b.setOnClickListener(v->action.run());return b;}
     private void toolbarButton(LinearLayout row,String title,Runnable task,boolean primary){
@@ -721,7 +721,8 @@ public final class MainActivity extends Activity {
                     j.put("offline",true);
                     if(j.toString().length()>480000){note("الخيارات كثيرة جداً. استخدم الحفظ العادي");return;}
                     if((linked&&store.locked(source))||store.duplicate(j)){note("راجع المحفوظات قبل تكرار النسخ");return;}
-                    String id=linked&&source!=null?source:UUID.randomUUID().toString();
+                    String id=activeId!=null?activeId:source!=null?source:UUID.randomUUID().toString();
+                     if(store.locked(id)){note("السجل المرفوع محمي");return;}
                     if(id.equals(source)){String notes=store.load(id).optString("notes");if(!notes.isEmpty())j.put("notes",notes);}
                     disarm();store.save(id,j);
                     setResult(RESULT_OK,new android.content.Intent().putExtra("draft",id));finish();
@@ -731,7 +732,9 @@ public final class MainActivity extends Activity {
     private void newDraft(){
         if(!usable()||!Uri.parse(FORM).getPath().equals(Uri.parse(web.getUrl()).getPath())){note("افتح نموذج الدعوى أولاً");return;}
         new AlertDialog.Builder(this).setTitle("بدء مسودة محلية").setMessage("فعّل الحفظ فقط في نموذج دعوى مصرح لك بإدخالها، وليس في صفحات الدخول أو التسجيل. يبدأ الحفظ الدوري الآن. تُحفظ النصوص دون تنسيق ولا تُنسخ الملفات. لا يوجد إرسال آلي.").setNegativeButton("إلغاء",null).setPositiveButton("بدء",(d,w)->{
-            disarm();autoPaused=false;linked=false;nonce=null;tracking=null;activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();
+            String existing=activeId!=null?activeId:source;
+             if(existing!=null&&store.locked(existing)){note("السجل المرفوع محمي");return;}
+             disarm();autoPaused=false;linked=existing!=null;nonce=null;tracking=null;activeId=existing!=null?existing:UUID.randomUUID().toString();activeUrl=web.getUrl();
             final String current=activeId;
             capture(true,()->{
                 source=current;nonce=UUID.randomUUID().toString();tracking=current;
@@ -765,7 +768,8 @@ public final class MainActivity extends Activity {
         evaluate("capture",null,j->{
             busy=false;
             if(token!=generation||autoPaused||activeId!=null||j.has("error")||!hasTypedContent(j))return;
-            activeId=UUID.randomUUID().toString();activeUrl=web.getUrl();linked=false;
+            if(source!=null&&store.locked(source)){autoPaused=true;return;}
+             activeId=source!=null?source:UUID.randomUUID().toString();activeUrl=web.getUrl();linked=source!=null;
             final String id=activeId;
             capture(false,()->{source=id;tracking=id;nonce=UUID.randomUUID().toString();evaluate("arm",object(nonce),a->{if(!a.optBoolean("armed")){tracking=null;nonce=null;}});});
         });
