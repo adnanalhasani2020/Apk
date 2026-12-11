@@ -107,7 +107,31 @@ public final class OfflineActivity extends Activity {
         for(int i=0;i<a.length();i++)if(!a.optJSONObject(i).optString("value").isEmpty())return true;
         return false;
     }
-    private static final int PICK_WORD=310;
+    private static final int PICK_WORD=310, PICK_MODEL=311;
+    private boolean importingModel;
+    private static final String MODEL_URL="https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf?download=true";
+    private void importModel(android.net.Uri uri){
+        if(importingModel)return;
+        java.io.File dir=getExternalFilesDir("models");
+        if(dir==null){status.setText("مساحة التخزين غير متاحة");return;}
+        android.content.SharedPreferences prefs=getSharedPreferences("modelDownload",0);
+        if(prefs.getLong("id",-1)>=0){status.setText("ألغِ التنزيل المسجل أولاً ثم استورد الملف");return;}
+        importingModel=true;
+        status.setText("جارٍ استيراد نموذج Qwen…");
+        new Thread(()->{
+            java.io.File temp=new java.io.File(dir,"qwen-import.part"), dest=new java.io.File(dir,"Qwen3-0.6B-Q4_K_M.gguf");
+            String message;
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.FileOutputStream out=new java.io.FileOutputStream(temp)){
+                if(in==null)throw new java.io.IOException("input");
+                byte[] b=new byte[65536]; int n;long size=0;
+                while((n=in.read(b))!=-1){size+=n;if(size>650000000L)throw new java.io.IOException("size");out.write(b,0,n);}
+                out.getFD().sync();
+                if(!validModel(temp,0)||!temp.renameTo(dest))throw new java.io.IOException("GGUF");
+                message="تم استيراد النموذج • جاهز للفحص عند التحليل";
+            }catch(Exception e){temp.delete();message="تعذر استيراد النموذج؛ تحقق من اكتمال الملف ومساحة التخزين";}
+            final String result=message;runOnUiThread(()->{importingModel=false;if(!isDestroyed())status.setText(result);});
+        }).start();
+    }
     private static boolean validModel(java.io.File file,long expected){
         if(!file.isFile()||file.length()<100000000L||(expected>0&&file.length()!=expected))return false;
         try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){
@@ -129,11 +153,13 @@ public final class OfflineActivity extends Activity {
         ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ModernDialog.progress(progress);panel.addView(progress,-1,-2);
         LinearLayout controls=box(true);panel.addView(controls,-1,-2);
         action(controls,"تنزيل",true,()->{
-            if(prefs.getLong("id",-1)>=0){info.setText("يوجد تنزيل مسجل؛ راجع الحالة أو احذفه أولاً.");return;}
+            if(importingModel){info.setText("جارٍ استيراد نموذج");return;}
+            long old=prefs.getLong("id",-1);
+            if(old>=0){try(android.database.Cursor c=manager.query(new android.app.DownloadManager.Query().setFilterById(old))){if(c!=null&&c.moveToFirst()&&c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))!=android.app.DownloadManager.STATUS_FAILED){info.setText("يوجد تنزيل مسجل؛ راجع الحالة أو احذفه أولاً.");return;}}catch(Exception e){info.setText("تعذر فحص التنزيل السابق");return;}manager.remove(old);prefs.edit().remove("id").apply();}
             try{
                 if(file.exists()){info.setText("يوجد ملف سابق؛ احذفه أولاً.");return;}
                 if(directory.getUsableSpace()<650000000L){info.setText("تحتاج إلى 650 ميجابايت مساحة متاحة على الأقل.");return;}
-                android.app.DownloadManager.Request req=new android.app.DownloadManager.Request(android.net.Uri.parse("https://huggingface.co/tensorblock/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf?download=true"));
+                android.app.DownloadManager.Request req=new android.app.DownloadManager.Request(android.net.Uri.parse(MODEL_URL));
                 req.setTitle("Qwen3-0.6B").setDescription("تنزيل نموذج الذكاء الاصطناعي المحلي").setAllowedOverMetered(true).setAllowedOverRoaming(false)
                     .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalFilesDir(this,"models",file.getName());
@@ -146,11 +172,20 @@ public final class OfflineActivity extends Activity {
                 if(file.exists()&&!file.delete()){info.setText("تعذر حذف الملف");return;}
                 prefs.edit().remove("id").apply();progress.setProgress(0);info.setText("لا يوجد تنزيل");
             }).show());
+        LinearLayout alternatives=box(true);panel.addView(alternatives,-1,-2);
+        action(alternatives,"تنزيل بالمتصفح",false,()->{
+            try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(MODEL_URL)));}catch(Exception e){info.setText("تعذر فتح المتصفح");}
+        });
+        action(alternatives,"استيراد GGUF",false,()->{
+            if(importingModel||prefs.getLong("id",-1)>=0){info.setText("ألغِ التنزيل المسجل أولاً");return;}
+            Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");
+            try{startActivityForResult(i,PICK_MODEL);}catch(Exception e){info.setText("تعذر فتح منتقي الملفات");}
+        });
         AlertDialog dialog=ModernDialog.builder(this,"إدارة النموذج المحلي","Qwen • يعمل على جهازك").setView(panel).setNegativeButton("إغلاق",null).create();
         Runnable refresh=new Runnable(){public void run(){
             if(!dialog.isShowing()||isDestroyed())return;
             long key=prefs.getLong("id",-1);
-            if(key<0){info.setText("لا يوجد تنزيل");progress.setProgress(0);}
+            if(key<0){info.setText(importingModel?"جارٍ استيراد النموذج":validModel(file,0)?"النموذج موجود محلياً": "لا يوجد تنزيل");progress.setProgress(validModel(file,0)?100:0);}
             else try(android.database.Cursor cursor=manager.query(new android.app.DownloadManager.Query().setFilterById(key))){
                 if(cursor!=null&&cursor.moveToFirst()){
                     long bytes=cursor.getLong(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
@@ -370,6 +405,7 @@ public final class OfflineActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_MODEL){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importModel(data.getData());return;}
         if(request==PICK_WORD){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importWord(data.getData());return;}
         if(request==10&&result==RESULT_OK&&data!=null)open(data.getStringExtra("draft"));
         else if(request==10&&id.equals(getSharedPreferences("editor",0).getString("last",""))){
