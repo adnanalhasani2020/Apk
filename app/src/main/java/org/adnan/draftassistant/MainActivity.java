@@ -25,22 +25,37 @@ public final class MainActivity extends Activity {
     private WebView web;
     private WebView localForm;
     private String archiveScript, archiveSession;
-    private boolean archiving, archivedThisLoad;
+    private long archiveVisit = -1;
+    private TextView archiveStatus;
+    private boolean isMinistryForm(String url){
+        if(!trusted(url))return false;
+        String path=Uri.parse(url).getEncodedPath();
+        return "/Lawsuits/CreateCombined".equalsIgnoreCase(path) || "/Lawsuits/CreateCombined/".equalsIgnoreCase(path);
+    }
+    private void checkArchive(long visit,int retries){
+        if(visit!=pageVisit || isDestroyed() || !usable() || !isMinistryForm(web.getUrl()) || archiveVisit==visit)return;
+        web.evaluateJavascript("!document.querySelector('input[type=password]') && !!document.getElementsByName('Plaintiffs[0].LitName').length && !!document.getElementsByName('Defendants[0].LitName').length",result->{
+            if(visit!=pageVisit || isDestroyed() || !usable() || !isMinistryForm(web.getUrl()) || archiveVisit==visit)return;
+            if("true".equals(result)){archivePage();return;}
+            if(retries>0)handler.postDelayed(()->checkArchive(visit,retries-1),1000);
+            else archiveStatus.setText("لم يكتمل نموذج الدعوى. اضغط هنا لإعادة محاولة الحفظ");
+        });
+    }
     private java.io.File archiveFile(){return new java.io.File(getFilesDir(),"ministry.mht");}
     private void archivePage(){
-        if(archiving || archivedThisLoad || !FORM.equals(web.getUrl()))return;
+        if(archiveVisit==pageVisit || !isMinistryForm(web.getUrl()))return;
         java.io.File temp;
-        try{temp=java.io.File.createTempFile("ministry-", ".mht",getCacheDir());}
-        catch(java.io.IOException ex){note("تعذر تخصيص مساحة لحفظ الصفحة");return;}
-        archiving=true;
+        try{temp=java.io.File.createTempFile("ministry-", ".mht",getFilesDir());}
+        catch(java.io.IOException ex){archiveStatus.setText("تعذر تخصيص مساحة لحفظ الصفحة. اضغط للمحاولة");return;}
+        archiveVisit=pageVisit;
+        archiveStatus.setText("جارٍ حفظ صفحة الوزارة على الهاتف…");
         final long visit=pageVisit;
-        web.saveWebArchive(temp.getAbsolutePath(),false,path->{
-            archiving=false;
-            if(path!=null && visit==pageVisit && FORM.equals(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
-                archivedThisLoad=true;
-                note("تم حفظ صفحة الوزارة على الهاتف");
-            }else{temp.delete();if(visit==pageVisit)note("تعذر حفظ نسخة الصفحة");}
-        });
+        try{web.saveWebArchive(temp.getAbsolutePath(),false,path->{
+            if(visit!=pageVisit || isDestroyed()){temp.delete();return;}
+            if(path!=null && visit==pageVisit && isMinistryForm(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
+                archiveStatus.setText("تم حفظ صفحة الوزارة على الهاتف");
+            }else{temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
+        });}catch(RuntimeException ex){temp.delete();archiveVisit=-1;archiveStatus.setText("تعذر حفظ نسخة الصفحة. اضغط للمحاولة");}
     }
     private long pageVisit;
     private JSONObject localDoc;
@@ -323,7 +338,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("webSession",0).edit().putBoolean("formReached",true).apply();
             CookieManager.getInstance().flush();
             routing=false;
-            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);archivePage();}}catch(Exception ignored){}});
+            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);}}catch(Exception ignored){}});
             String path=j.optString("path");
             if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
@@ -472,6 +487,9 @@ public final class MainActivity extends Activity {
         LinearLayout info=ModernDialog.column(this);
         info.addView(ModernDialog.text(this,"بوابة الوزارة",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
+        archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
+        archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl()))checkArchive(pageVisit,15);else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
+        info.addView(archiveStatus,-1,-2);
         bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         Button toggle=new Button(this);toggle.setTextSize(14);toggle.setTextColor(0xffffffff);
         toggle.setBackground(ModernDialog.shape(this,0xff28495e,0,12));toggle.setMinHeight(dp(48));
@@ -542,7 +560,9 @@ public final class MainActivity extends Activity {
                 failPage("تم منع تحويل خارج عنوان الموقع الموثوق");return true;
             }
             @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){
-                pageVisit++;archivedThisLoad=false;checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
+                pageVisit++;
+                archiveStatus.setText(archiveFile().isFile()?"نسخة صفحة الوزارة محفوظة على الهاتف":"افتح نموذج الدعوى لحفظ الصفحة على الهاتف");
+                checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
                 loadingUrl=u;
                 recovery.setVisibility(android.view.View.GONE);
                 w.setVisibility(android.view.View.VISIBLE);
@@ -554,6 +574,7 @@ public final class MainActivity extends Activity {
                 if(pageFailed)return;
                 ready=trusted(u);
                 if(ready&&u.equals(w.getUrl())){
+                    checkArchive(pageVisit,15);
                     layoutPage();checkResult();
                     long t=generation;handler.postDelayed(()->{if(usable()&&generation==t&&!isDestroyed())layoutPage();},1600);
                 }
