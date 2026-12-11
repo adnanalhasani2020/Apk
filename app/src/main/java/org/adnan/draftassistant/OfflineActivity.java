@@ -58,50 +58,96 @@ public final class OfflineActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
         lp.bottomMargin=dp(6);lp.topMargin=dp(3);c.addView(line,lp);return c;
     }
+    private boolean editorMode;
+    private LinearLayout screenRoot,homeCards;
+    private EditText homeSearch;
+    private int homeFilter=-1;
+    private void launchCase(String key){
+        if(editorMode&&!save())return;
+        Intent intent=new Intent(this,MainActivity.class);
+        if(key==null)intent.putExtra("newCase",true);
+        else intent.putExtra("draft",key);
+        startActivityForResult(intent,10);
+    }
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);store=new DraftStore(this);
-        getWindow().setStatusBarColor(INK);
+        super.onCreate(state);store=new DraftStore(this);getWindow().setStatusBarColor(INK);
+        String key=getIntent().getStringExtra("editorDraft");
+        if(key!=null)showEditor(key);else showHome();
+    }
+    private LinearLayout baseScreen(String caption){
         LinearLayout root=box(false);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xfff3f7fa);
-        LinearLayout header=box(true);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(INK);header.setPadding(dp(14),dp(6),dp(14),dp(6));
+        LinearLayout header=box(true);header.setGravity(Gravity.CENTER_VERTICAL);header.setBackgroundColor(INK);header.setPadding(dp(12),dp(4),dp(8),dp(4));
         LinearLayout info=box(false);header.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-        TextView title=label(info,"مساعد الدعاوى",20,0xffffffff);title.setTypeface(null,1);
-        title.setPadding(0,0,0,0);
-        status=label(info,"",13,0xffb1e8dc);status.setPadding(0,0,0,dp(2));
-        Button settings=new Button(this);settings.setText("الإعدادات");settings.setTextSize(14);
-        settings.setTextColor(0xffffffff);settings.setMinHeight(dp(48));
-        settings.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),bg(0xff28495e,0),null));
-        settings.setOnClickListener(v->toolsMenu());header.addView(settings,-2,-2);
-        root.addView(header,-1,-2);
-        LinearLayout nav=box(true);nav.setPadding(dp(7),dp(2),dp(7),dp(2));nav.setBackgroundColor(0xffffffff);
-        action(nav,"جديد",false,this::newCase);
-        action(nav,"استيراد",false,this::importMenu);
-        action(nav,"السجل",false,this::libraryMenu);
-        action(nav,"الأقسام",true,this::jumpToSection);
-        root.addView(nav,-1,-2);
-        scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        foot=box(true);foot.setPadding(dp(12),dp(5),dp(12),dp(8));foot.setBackgroundColor(0xffffffff);action(foot,"حفظ مسودة",false,()->{if(!store.locked(id)){dirty=true;save();}});action(foot,"فتح نموذج الوزارة",true,()->{
-            if(!save())return;
+        TextView title=label(info,caption,19,0xffffffff);title.setTypeface(null,1);title.setPadding(0,0,0,0);
+        status=label(info,"",12,0xffb1e8dc);status.setPadding(0,0,0,0);status.setSingleLine(true);
+        Button settings=new Button(this);settings.setText("⋮");settings.setTextSize(25);settings.setTextColor(0xffffffff);settings.setMinWidth(0);settings.setMinimumWidth(0);settings.setPadding(0,0,0,0);
+        settings.setContentDescription("الخيارات");settings.setBackground(bg(0xff28495e,0));
+        settings.setOnClickListener(v->{
+            PopupMenu menu=new PopupMenu(this,settings);
+            menu.getMenu().add(0,0,0,"استيراد نص أو مستند");
+            menu.getMenu().add(0,1,1,"إدارة النموذج المحلي Qwen");
+            menu.getMenu().add(0,2,2,"مفاتيح Gemini");
+            if(editorMode)menu.getMenu().add(0,3,3,"أقسام الدعوى");
+            menu.setOnMenuItemClickListener(item->{switch(item.getItemId()){
+                case 0: if(!editorMode)showEditor(null);importMenu();break;
+                case 1:modelHelp();break;
+                case 2:geminiSettings();break;
+                case 3:jumpToSection();break;
+            }return true;});menu.show();
+        });
+        header.addView(settings,new LinearLayout.LayoutParams(dp(44),dp(44)));root.addView(header,-1,-2);return root;
+    }
+    private void showHome(){
+        editorMode=false;screenRoot=baseScreen("سجل الدعاوى");body=null;foot=null;
+        status.setText("جميع الدعاوى المحفوظة");
+        homeSearch=new EditText(this);homeSearch.setSingleLine(true);homeSearch.setHint("بحث باسم المدعي أو المدعى عليه");homeSearch.setTextSize(14);homeSearch.setPadding(dp(12),dp(8),dp(12),dp(8));homeSearch.setBackground(bg(0xffffffff,0xffccdbe2));
+        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(46));searchParams.setMargins(dp(12),dp(8),dp(12),dp(3));screenRoot.addView(homeSearch,searchParams);
+        LinearLayout filters=box(true);filters.setPadding(dp(8),0,dp(8),0);
+        String[] titles={"الكل","مسودة","ناجحة","فاشلة","للمراجعة"};
+        for(int n=0;n<titles.length;n++){final int filter=n-1;action(filters,titles[n],homeFilter==filter,()->{
+            homeFilter=filter;for(int k=0;k<filters.getChildCount();k++){Button btn=(Button)filters.getChildAt(k);btn.setTextColor(k-1==filter?0xffffffff:TEAL);btn.setBackground(bg(k-1==filter?TEAL:LIGHT,0));}drawHome();
+        });}
+        screenRoot.addView(filters,-1,-2);
+        ScrollView list=new ScrollView(this);homeCards=box(false);homeCards.setPadding(dp(12),dp(4),dp(12),dp(8));list.addView(homeCards);screenRoot.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bottom=box(true);bottom.setPadding(dp(10),dp(3),dp(10),dp(5));bottom.setBackgroundColor(0xffffffff);action(bottom,"＋ دعوى جديدة",true,()->launchCase(null));screenRoot.addView(bottom,-1,-2);
+        homeSearch.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){drawHome();}public void afterTextChanged(Editable e){}});
+        setContentView(screenRoot);screenRoot.setFocusableInTouchMode(true);screenRoot.requestFocus();drawHome();
+    }
+    private void drawHome(){
+        if(editorMode||homeCards==null)return;
+        homeCards.removeAllViews();String q=Cases.query(homeSearch.getText().toString());int count=0;
+        int[] hues={0xff3259a8,0xff00796d,0xffb13939,0xff985c0b}, fills={0xffeaf1ff,0xffdcf5ed,0xffffeeee,0xfffff3d9};
+        String[] names={"مسودة","ناجحة","فاشلة","للمراجعة"};
+        for(DraftStore.Entry entry:store.list()){
+            if(getSharedPreferences("hiddenWebRecords",0).getBoolean(entry.id,false))continue;
+            int kind=store.bucket(entry.id);if(homeFilter>=0&&kind!=homeFilter)continue;
             try{
-                if(store.locked(id)||store.duplicate(doc)){status.setText("توقف الرفع • راجع المحفوظات أو نتيجة الدعوى");return;}
-                if(!doc.optBoolean("starter")&&!getSharedPreferences("editor",0).getString("last","").equals(id)){dirty=true;if(!save())return;}
-            }catch(Exception ex){status.setText("تعذر التحقق من المحفوظات");return;}
-            Intent i=new Intent(this,MainActivity.class);
-            if(doc.optBoolean("offline"))i.putExtra("page",doc.optString("page"));
-            if(!doc.optBoolean("starter")||hasText())i.putExtra("draft",id);
-            startActivityForResult(i,10);
-        });((LinearLayout.LayoutParams)foot.getChildAt(1).getLayoutParams()).weight=1.5f;root.addView(foot,-1,-2);setContentView(root);
-        String last=getSharedPreferences("editor",0).getString("last",null);
-        if(last==null||!open(last))fresh();
-        android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
-        String webLast=getSharedPreferences("editor",0).getString("lastDraft",null);
-        if(webLast!=null&&!store.locked(webLast)&&!webLast.equals(last))open(webLast);
+                JSONObject data=store.load(entry.id);if(data.optJSONObject("webBackup")!=null)data=data.getJSONObject("webBackup");
+                String plaintiff=Cases.names(data,0),defendant=Cases.names(data,1);
+                if(!Cases.query(plaintiff+" "+defendant).contains(q))continue;
+                count++;LinearLayout tile=box(false);tile.setPadding(dp(12),dp(7),dp(12),dp(9));tile.setBackground(bg(0xffffffff,hues[kind]));
+                TextView badge=label(tile,names[kind],12,hues[kind]);badge.setTypeface(null,1);badge.setBackground(bg(fills[kind],0));badge.setPadding(dp(8),dp(4),dp(8),dp(4));
+                label(tile,plaintiff.isEmpty()?"بدون اسم مدعٍ":plaintiff,19,INK).setTypeface(null,1);
+                label(tile,"المدعى عليه: "+(defendant.isEmpty()?"غير محدد":defendant),14,INK);
+                label(tile,java.text.DateFormat.getDateTimeInstance().format(new Date(entry.updated)),12,0xff52657b);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(9);homeCards.addView(tile,lp);
+                tile.setFocusable(true);tile.setOnClickListener(v->launchCase(entry.id));
+            }catch(Exception ignored){}
+        }
+        status.setText("عدد الدعاوى: "+count);
+        if(count==0)label(homeCards,"لا توجد دعاوى مطابقة",15,INK).setGravity(Gravity.CENTER);
+    }
+    private void showEditor(String key){
+        editorMode=true;LinearLayout root=baseScreen("المحرر المحلي");
+        LinearLayout nav=box(true);action(nav,"السجل",false,()->{if(save())showHome();});action(nav,"استيراد",false,this::importMenu);action(nav,"الأقسام",true,this::jumpToSection);root.addView(nav,-1,-2);
+        scroll=new ScrollView(this);body=box(false);body.setPadding(dp(12),dp(8),dp(12),dp(10));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        foot=box(true);action(foot,"حفظ مسودة",false,()->{if(!store.locked(id)){dirty=true;save();}});action(foot,"فتح نموذج الوزارة",true,()->{if(save())launchCase(id);});root.addView(foot,-1,-2);
+        setContentView(root);if(key==null||!open(key))fresh();
     }
     @Override protected void onResume(){
-        super.onResume();syncLock();
-        if(id!=null&&!dirty)status.setText("على الجهاز • "+store.outcome(id));
+        super.onResume();if(editorMode){syncLock();if(id!=null&&!dirty)status.setText("على الجهاز • "+store.outcome(id));}else drawHome();
     }
+    @Override public void onBackPressed(){if(editorMode){if(save())showHome();}else super.onBackPressed();}
     private boolean hasText(){
         JSONArray a=doc.optJSONArray("fields");
         for(int i=0;i<a.length();i++)if(!a.optJSONObject(i).optString("value").isEmpty())return true;
@@ -407,6 +453,7 @@ public final class OfflineActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==PICK_MODEL){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importModel(data.getData());return;}
         if(request==PICK_WORD){if(result==RESULT_OK&&data!=null&&data.getData()!=null)importWord(data.getData());return;}
+        if(request==10&&!editorMode){drawHome();return;}
         if(request==10&&result==RESULT_OK&&data!=null)open(data.getStringExtra("draft"));
         else if(request==10&&id.equals(getSharedPreferences("editor",0).getString("last",""))){
             for(DraftStore.Entry e:store.list())if(e.id.equals(id)){open(id);return;}
@@ -512,7 +559,7 @@ public final class OfflineActivity extends Activity {
         dirty=true;status.setText("تعديلات محلية • جارٍ الحفظ");timer.removeCallbacks(auto);timer.postDelayed(auto,550);
     }
     private boolean save(){
-        timer.removeCallbacks(auto);if(!dirty)return true;
+        timer.removeCallbacks(auto);if(!editorMode||!dirty)return true;
         try{
             if(doc.toString().length()>480000)throw new IllegalArgumentException();
             if(store.locked(id)){status.setText(store.outcome(id));return false;}
