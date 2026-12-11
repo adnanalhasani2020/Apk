@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
                     out.write(html.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
                 }
                 if(!temp.renameTo(archiveFile()))throw new java.io.IOException("rename");
-                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v24");
+                archiveStatus.setText("تم حفظ الصفحة");note("تم تنزيل الصفحة");
             }catch(Exception ex){if(temp!=null)temp.delete();archiveVisit=-1;archiveStatus.setText("فشل حفظ الصفحة؛ اضغط لإعادة المحاولة");}
         });
         handler.postDelayed(()->{if(visit==pageVisit&&!archiveFile().isFile()){archiveVisit=-1;archiveStatus.setText("لم يتم حفظ الصفحة؛ اضغط لإعادة المحاولة");}},10000);
@@ -467,7 +467,7 @@ public final class MainActivity extends Activity {
         });
         handler.postDelayed(()->switchingOffline=false,2500);
     }
-    private final Runnable tick=new Runnable(){public void run(){if(resumed){status.setText(network()+" | "+lastNote);switchOnDisconnect();if(!switchingOffline&&!localMode){autoCapture();checkResult();learnBrowserOptions();}handler.postDelayed(this,500);}}};
+    private final Runnable tick=new Runnable(){public void run(){if(resumed){refreshPortalStatus();switchOnDisconnect();if(!switchingOffline&&!localMode){autoCapture();checkResult();learnBrowserOptions();}handler.postDelayed(this,500);}}};
     private boolean trusted(String u){
         if(u==null)return false;
         Uri a=Uri.parse(u);
@@ -479,7 +479,7 @@ public final class MainActivity extends Activity {
         return n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"اتصال متاح":"الاتصال غير مؤكد";
     }
     private String lastNote="الحفظ متوقف";
-    private void note(String s){lastNote=s;status.setText(network()+" | "+s);}
+    private void note(String s){boolean changed=!s.equals(lastNote);lastNote=s;refreshPortalStatus();if(changed&&status!=null)Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private void disarm(){activeId=null;activeUrl=null;lastSaved=null;generation++;busy=false;}
     private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextColor(0xffffffff);b.setBackgroundColor(0xff006c63);b.setPadding(24,8,24,8);b.setOnClickListener(v->action.run());return b;}
     private void toolbarButton(LinearLayout row,String title,Runnable task,boolean primary){
@@ -517,36 +517,12 @@ public final class MainActivity extends Activity {
                 }
             });
     }
-    @Override public void onCreate(Bundle b){
-        super.onCreate(b);
-        store=new DraftStore(this);
-        try(InputStream in=getAssets().open("archive.js");java.util.Scanner reader=new java.util.Scanner(in,"UTF-8")){archiveScript=reader.useDelimiter("\\A").next();}catch(Exception ex){finish();return;}
-        try(InputStream in=getAssets().open("forms.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-            script=new String(out.toByteArray(),StandardCharsets.UTF_8);
-        }catch(Exception e){finish();return;}
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-        getWindow().setStatusBarColor(0xff15344b);
-        LinearLayout bar=new LinearLayout(this);bar.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
-        bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12),dp(4),dp(10),dp(4));
-        LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v24",18,0xffffffff,true));
-        status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
-        archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
-        archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
-        info.addView(archiveStatus,-1,-2);
-        bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-        Button toggle=new Button(this);toggle.setTextSize(14);toggle.setTextColor(0xffffffff);
-        toggle.setBackground(ModernDialog.shape(this,0xff28495e,0,12));toggle.setMinHeight(dp(48));
-        bar.addView(toggle,-2,-2);root.addView(bar,-1,-2);
-        Button savedPage=button("فتح الصفحة المحفوظة (بدون نت)",()->{
-            if(localMode){note("أنت تستخدم الصفحة المحفوظة الآن");return;}
-            if(!archiveFile().isFile()){note("لم تحفظ الصفحة بعد؛ افتح نموذج الوزارة بالإنترنت");return;}
-            preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));
-        });
-        savedPage.setTextSize(14);savedPage.setAllCaps(false);savedPage.setVisibility(android.view.View.VISIBLE);savedPage.setContentDescription("فتح صفحة الوزارة المحفوظة دون إنترنت");root.addView(savedPage,new LinearLayout.LayoutParams(-1,dp(52)));
-        Button downloadPage=button("تنزيل / تحديث صفحة الوزارة",()->{
+    private void openSavedPage(){
+        if(localMode){note("الصفحة المحفوظة مفتوحة");return;}
+        if(!archiveFile().isFile()){note("نزّل الصفحة أولاً");return;}
+        preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));
+    }
+    private void downloadArchive(){
             if(localMode||physicallyOffline()){note("اتصل بالإنترنت وافتح نموذج الوزارة لتنزيل الصفحة");return;}
             if(!usable()||!isMinistryForm(web.getUrl())){note("افتح نموذج الدعوى أولاً");return;}
             archiveStatus.setText("جارٍ تجهيز الصفحة للحفظ…");
@@ -562,33 +538,70 @@ public final class MainActivity extends Activity {
                     }catch(Exception e){note("تعذر حفظ بيانات الصفحة؛ أعد المحاولة");}
                 });
             });
-        });
-        downloadPage.setAllCaps(false);downloadPage.setTextSize(14);
-        root.addView(downloadPage,new LinearLayout.LayoutParams(-1,dp(48)));
+    }
+
+    private void saveCurrentDraft(){
+        if(localMode){saveLocal();return;}
+        if(activeId==null)newDraft();else capture(true);
+    }
+    private void showPortalOptions(android.view.View anchor){
+        android.widget.PopupMenu menu=new android.widget.PopupMenu(this,anchor);
+        String[] names={"المحرر المحلي","حفظ المسودة","تعبئة المسودة","أدوات الموقع","تبديل الاتصال","فتح الصفحة المحفوظة (بدون نت)","تنزيل / تحديث صفحة الوزارة"};
+        for(int i=0;i<names.length;i++)menu.getMenu().add(0,i, i,names[i]);
+        menu.setOnMenuItemClickListener(item->{
+            switch(item.getItemId()){
+                case 0: if(localMode){if(saveLocal()){setResult(RESULT_OK,new android.content.Intent().putExtra("draft",localId));finish();}}else preserveNewBeforeOpen(()->{if(source!=null)setResult(RESULT_OK,new android.content.Intent().putExtra("draft",source));finish();});break;
+                case 1: saveCurrentDraft();break;
+                case 2: if(localMode)records(0);else if(source!=null)restore(source);else records(0);break;
+                case 3: webTools();break;
+                case 4: if(localMode)returnOnline();else openSavedPage();break;
+                case 5: openSavedPage();break;
+                case 6: downloadArchive();break;
+            }
+            return true;
+        });menu.show();
+    }
+    private void refreshPortalStatus(){
+        if(status==null)return;
+        boolean offline=localMode||physicallyOffline();
+        status.setText(offline?"● بدون نت":"● متصل");
+        status.setTextColor(offline?0xffff8585:0xffb9ebe1);
+    }
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        store=new DraftStore(this);
+        try(InputStream in=getAssets().open("archive.js");java.util.Scanner reader=new java.util.Scanner(in,"UTF-8")){archiveScript=reader.useDelimiter("\\A").next();}catch(Exception ex){finish();return;}
+        try(InputStream in=getAssets().open("forms.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+            script=new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }catch(Exception e){finish();return;}
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        getWindow().setStatusBarColor(0xff15344b);
+        LinearLayout bar=new LinearLayout(this);bar.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12),dp(3),dp(8),dp(3));
+        LinearLayout info=ModernDialog.column(this);
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v25",15,0xffffffff,true));
+        status=ModernDialog.text(this,"",12,0xffb9ebe1,false);status.setSingleLine(true);info.addView(status,-1,-2);
+        archiveStatus=ModernDialog.text(this,"",11,0xffffffff,false);archiveStatus.setSingleLine(true);
+        archiveStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        archiveStatus.setVisibility(android.view.View.GONE);
+        info.addView(archiveStatus,-1,-2);
+        bar.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        Button options=new Button(this);options.setText("⋮");options.setTextSize(26);options.setTextColor(0xffffffff);
+        options.setPadding(0,0,0,0);options.setMinWidth(0);options.setMinimumWidth(0);options.setMinHeight(0);options.setMinimumHeight(0);
+        options.setContentDescription("خيارات بوابة الوزارة");options.setBackground(ModernDialog.shape(this,0xff28495e,0,12));
+        options.setOnClickListener(v->showPortalOptions(options));
+        bar.addView(options,new LinearLayout.LayoutParams(dp(44),dp(44)));root.addView(bar,-1,-2);
         source=getIntent().getStringExtra("draft");
         if(source==null){String recent=getSharedPreferences("editor",0).getString("lastDraft",null);if(recent!=null&&!store.locked(recent)){try{store.load(recent);source=recent;}catch(Exception ignored){}}}
-        LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);controls.setPadding(dp(8),dp(4),dp(8),dp(4));controls.setBackgroundColor(0xffffffff);
-        LinearLayout primary=new LinearLayout(this);
-        toolbarButton(primary,"المحرر المحلي",()->{if(localMode){if(saveLocal())finish();}else if(activeId==null)finish();else capture(true,this::finish);},false);
-        toolbarButton(primary,"حفظ مسودة",()->{if(localMode){saveLocal();return;}if(activeId==null)newDraft();else capture(true);},true);
-        toolbarButton(primary,"تعبئة المسودة",()->{if(localMode)records(0);else if(source!=null)restore(source);else records(0);},false);
-        controls.addView(primary,-1,-2);
-        LinearLayout secondary=new LinearLayout(this);
-        toolbarButton(secondary,"سجل الدعاوى",this::webLibrary,false);
-        toolbarButton(secondary,"أدوات الموقع",this::webTools,false);
-        toolbarButton(secondary,"تبديل الاتصال",()->{if(localMode){returnOnline();return;}preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));},false);
-        controls.addView(secondary,-1,-2);root.addView(controls,-1,-2);
-        boolean compact=getResources().getConfiguration().screenHeightDp<500;
-        controls.setVisibility(compact?android.view.View.GONE:android.view.View.VISIBLE);
-        toggle.setText(compact?"عرض الأدوات":"طي الأدوات");
-        toggle.setOnClickListener(v->{
-            boolean hide=controls.getVisibility()==android.view.View.VISIBLE;
-            controls.setVisibility(hide?android.view.View.GONE:android.view.View.VISIBLE);
-            toggle.setText(hide?"عرض الأدوات":"طي الأدوات");
-        });
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
-        addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));LinearLayout footer=new LinearLayout(this);footer.setPadding(dp(10),dp(3),dp(10),dp(3));footer.setBackgroundColor(0xfff2f6fa);
+        Button recordsButton=button("سجل الدعاوى",this::webLibrary);recordsButton.setTextSize(14);recordsButton.setPadding(0,0,0,0);
+        recordsButton.setMinHeight(0);recordsButton.setMinimumHeight(0);recordsButton.setBackground(ModernDialog.shape(this,ModernDialog.TEAL,0,12));
+        footer.addView(recordsButton,new LinearLayout.LayoutParams(-1,dp(40)));root.addView(footer,-1,-2);
+        setContentView(root);refreshPortalStatus();
         WebSettings s=web.getSettings();
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
