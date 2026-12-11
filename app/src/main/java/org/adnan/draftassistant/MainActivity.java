@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
     private WebView archiveView(){
         WebView v=new WebView(this);
         WebSettings settings=v.getSettings();
-        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
         settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
@@ -567,7 +567,7 @@ public final class MainActivity extends Activity {
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
         addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
-        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(false);web.setHorizontalScrollBarEnabled(false);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
+        s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
         WebView.setWebContentsDebuggingEnabled(false);
