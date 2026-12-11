@@ -113,6 +113,7 @@
     clone.querySelectorAll("[contenteditable],.note-editable").forEach(e=>{e.textContent="";});
     for(const e of clone.querySelectorAll("*")){
       for(const a of [...e.attributes]){
+        if(a.name==="onclick")e.setAttribute("data-da-action",a.value.match(/addPlaintiff|addDefendant/i)?.[0]||"");
         if(/^on/i.test(a.name)||/^(srcdoc|ping|action|formaction|autofocus|nonce|integrity|data-token|data-csrf)$/i.test(a.name)||(/^(href|src|xlink:href)$/i.test(a.name)&&!/^(#|data:image\/(png|jpeg|gif|webp);base64,)/i.test(a.value)))e.removeAttribute(a.name);
       }
       if(e.matches("input")&&!["radio","checkbox","button","submit","reset"].includes(e.type))e.removeAttribute("value");
@@ -165,6 +166,17 @@
           .da-panel input[type=file]{width:100%!important;max-width:100%!important}
           .da-panel .da-line label{white-space:normal!important;word-break:normal!important;max-width:100%!important}
           .da-meter{line-height:1.6;text-align:start}
+        }`;
+      style.textContent+=`
+        @media(max-width:1100px){
+          html,body{width:100%!important;max-width:100%!important;overflow-x:hidden!important}
+          form,.table-responsive,.da-wrap{max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
+          .table-responsive,.da-wrap:not(.input-group){overflow-x:visible!important}
+          table.da-panel{display:block!important;width:100%!important;min-width:0!important;max-width:100%!important}
+          .da-panel .da-line>td,.da-panel .da-line>th{width:100%!important;min-width:0!important;max-width:100%!important}
+          .da-wrap .input-group,.da-wrap .input-group>*{min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+          .da-panel :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){min-width:0!important;max-width:100%!important;box-sizing:border-box!important}
+          .da-panel .da-meter{width:auto!important;max-width:100%!important;white-space:normal!important}
         }`;
       document.head.appendChild(style);
       const interactive='input:not([type=hidden]),select,textarea,button,a[href],[role=button],[onclick],[contenteditable=true]';
