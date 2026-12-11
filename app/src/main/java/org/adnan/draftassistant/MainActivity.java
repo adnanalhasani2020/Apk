@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
                     out.write(html.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
                 }
                 if(!temp.renameTo(archiveFile()))throw new java.io.IOException("rename");
-                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v23");
+                archiveStatus.setText("تم حفظ صفحة الوزارة الأصلية • v24");
             }catch(Exception ex){if(temp!=null)temp.delete();archiveVisit=-1;archiveStatus.setText("فشل حفظ الصفحة؛ اضغط لإعادة المحاولة");}
         });
         handler.postDelayed(()->{if(visit==pageVisit&&!archiveFile().isFile()){archiveVisit=-1;archiveStatus.setText("لم يتم حفظ الصفحة؛ اضغط لإعادة المحاولة");}},10000);
@@ -122,9 +122,8 @@ public final class MainActivity extends Activity {
         web.setVisibility(android.view.View.GONE);recovery.setVisibility(android.view.View.GONE);
         localForm.setVisibility(android.view.View.VISIBLE);
         archiveSession=UUID.randomUUID().toString();
-        try(InputStream in=new java.io.FileInputStream(archiveFile());ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
-            localForm.loadDataWithBaseURL("https://offline.invalid/",new String(out.toByteArray(),StandardCharsets.UTF_8),"text/html","UTF-8",null);
+        try{
+            localForm.loadUrl(ARCHIVE_URL);
         }catch(Exception ex){localMode=false;localForm.setVisibility(android.view.View.GONE);web.setVisibility(android.view.View.VISIBLE);note("تعذر قراءة الصفحة المحفوظة");}
         if(localMode)note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
     }
@@ -183,6 +182,7 @@ public final class MainActivity extends Activity {
             });
         }catch(Exception ex){note("تعذر تعبئة الصفحة المحفوظة");}
     }
+    private static final String ARCHIVE_URL="https://offline.invalid/ministry/form.html";
     private WebView archiveView(){
         WebView v=new WebView(this);
         WebSettings settings=v.getSettings();
@@ -190,15 +190,19 @@ public final class MainActivity extends Activity {
         settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setBlockNetworkLoads(true);settings.setJavaScriptEnabled(true);
+        settings.setBlockNetworkLoads(false);settings.setJavaScriptEnabled(true);
         v.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
-                if(r.isForMainFrame() && "offline.invalid".equals(r.getUrl().getHost()))return null;
-                return new WebResourceResponse("text/plain","UTF-8",null);
+                if(r.isForMainFrame() && ARCHIVE_URL.equals(r.getUrl().toString())){
+                    try{return new WebResourceResponse("text/html","UTF-8",new java.io.FileInputStream(archiveFile()));}
+                    catch(java.io.IOException ex){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));}
+                }
+                return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
             }
-            @Override public void onPageFinished(WebView w,String url){if(localMode)renderLocal();}
+            @Override public void onPageFinished(WebView w,String url){if(localMode&&ARCHIVE_URL.equals(url))renderLocal();}
+            @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError error){if(localMode&&r.isForMainFrame())note("تعذر فتح ملف الوزارة المحلي: "+error.getErrorCode());}
         });
         v.addJavascriptInterface(new Object(){
             @JavascriptInterface public void record(String message,String data){runOnUiThread(()->{
@@ -527,7 +531,7 @@ public final class MainActivity extends Activity {
         bar.setBackgroundColor(ModernDialog.INK);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12),dp(4),dp(10),dp(4));
         LinearLayout info=ModernDialog.column(this);
-        info.addView(ModernDialog.text(this,"بوابة الوزارة • v23",18,0xffffffff,true));
+        info.addView(ModernDialog.text(this,"بوابة الوزارة • v24",18,0xffffffff,true));
         status=ModernDialog.text(this,"",13,0xffb9ebe1,false);info.addView(status,-1,-2);
         archiveStatus=ModernDialog.text(this,"",13,0xffffffff,false);
         archiveStatus.setOnClickListener(v->{if(usable() && isMinistryForm(web.getUrl())){archiveVisit=-1;checkArchive(pageVisit,15);}else note("افتح نموذج الدعوى من داخل التطبيق أولاً");});
