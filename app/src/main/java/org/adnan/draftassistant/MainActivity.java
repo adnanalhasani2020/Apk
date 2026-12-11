@@ -23,7 +23,26 @@ public final class MainActivity extends Activity {
     private static final String HOME="https://judg.moj.gov.ye:8065/";
     private static final String FORM=HOME+"Lawsuits/CreateCombined";
     private WebView web;
-    private ScrollView localForm;
+    private WebView localForm;
+    private String archiveScript, archiveSession;
+    private boolean archiving, archivedThisLoad;
+    private java.io.File archiveFile(){return new java.io.File(getFilesDir(),"ministry.mht");}
+    private void archivePage(){
+        if(archiving || archivedThisLoad || !FORM.equals(web.getUrl()))return;
+        java.io.File temp;
+        try{temp=java.io.File.createTempFile("ministry-", ".mht",getCacheDir());}
+        catch(java.io.IOException ex){note("تعذر تخصيص مساحة لحفظ الصفحة");return;}
+        archiving=true;
+        final long visit=pageVisit;
+        web.saveWebArchive(temp.getAbsolutePath(),false,path->{
+            archiving=false;
+            if(path!=null && visit==pageVisit && FORM.equals(web.getUrl()) && temp.length()>0 && temp.renameTo(archiveFile())){
+                archivedThisLoad=true;
+                note("تم حفظ صفحة الوزارة على الهاتف");
+            }else{temp.delete();if(visit==pageVisit)note("تعذر حفظ نسخة الصفحة");}
+        });
+    }
+    private long pageVisit;
     private JSONObject localDoc;
     private String localId;
     private boolean localDirty,localMode;
@@ -71,6 +90,7 @@ public final class MainActivity extends Activity {
     }
     private void offlineBrowser(String key){
         if(localMode&&!saveLocal())return;
+        if(!archiveFile().isFile()){note("افتح نموذج الوزارة بالإنترنت أول مرة لحفظ الصفحة الأصلية");return;}
         try{
             JSONObject item=store.load(key==null?"browser_template_v1":key);
             if(item.optJSONObject("webBackup")!=null)item=item.getJSONObject("webBackup");
@@ -79,7 +99,9 @@ public final class MainActivity extends Activity {
         }catch(Exception ex){note("لا توجد نسخة محلية؛ افتح نموذج الوزارة مرة واحدة بالإنترنت");return;}
         localMode=true;autoPaused=true;disarm();
         web.setVisibility(android.view.View.GONE);recovery.setVisibility(android.view.View.GONE);
-        localForm.setVisibility(android.view.View.VISIBLE);renderLocal();
+        localForm.setVisibility(android.view.View.INVISIBLE);
+        archiveSession=UUID.randomUUID().toString();
+        localForm.loadUrl(Uri.fromFile(archiveFile()).toString());
         note("وضع دون اتصال • لا يتم الإرسال إلى الوزارة");
     }
     private static final String[] CASCADE={"Lawsuit.LawsTypeNo","Lawsuit.Side1No","Lawsuit.Side2No"};
@@ -118,46 +140,61 @@ public final class MainActivity extends Activity {
                 JSONObject meta=child.optJSONObject("meta");
                 if(meta!=null){org.json.JSONArray options=localOptions(child,CASCADE[i]);meta.put("context",localContext(i));meta.put("options",options);}
             }
-            localDirty=true;int y=localForm.getScrollY();renderLocal();localForm.post(()->localForm.scrollTo(0,y));
+            localDirty=true;renderLocal();
         }catch(Exception ex){note("تعذر تحديث الخيارات التابعة");}
     }
     private void renderLocal(){
-        localForm.removeAllViews();
-        LinearLayout panel=ModernDialog.column(this);panel.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);panel.setPadding(dp(12),dp(8),dp(12),dp(12));localForm.addView(panel);
-        panel.addView(ModernDialog.text(this,"نموذج الوزارة • نسخة محلية",20,ModernDialog.INK,true));
-        panel.addView(ModernDialog.text(this,"القوائم التابعة تتغير وفق الخيارات المحفوظة لكل اختيار. الخيارات غير المخزنة تحتاج اتصالاً. لا رفع في هذا الوضع.",13,ModernDialog.INK,false));
-        boolean locked=store.locked(localId);
-        LinearLayout tools=new LinearLayout(this);
-        toolbarButton(tools,"دعوى جديدة",()->offlineBrowser(null),false);
-        toolbarButton(tools,"عودة للموقع",this::returnOnline,true);panel.addView(tools);
-        if(!locked){
-            LinearLayout parties=new LinearLayout(this);
-            toolbarButton(parties,"إضافة مدعٍ",()->appendLocal(0),false);
-            toolbarButton(parties,"إضافة مدعى عليه",()->appendLocal(1),false);panel.addView(parties);
-        }
-        org.json.JSONArray fields=localDoc.optJSONArray("fields");
-        for(int i=0;i<fields.length();i++){
-            JSONObject f=fields.optJSONObject(i);if(f==null)continue;
-            try{
-                org.json.JSONArray k=Cases.key(f);JSONObject meta=f.optJSONObject("meta");
-                String type=k.optString(2),name=k.optString(1),label=meta==null?name:meta.optString("label",name);
-                panel.addView(ModernDialog.text(this,label,14,ModernDialog.INK,true));
-                if("checkbox".equals(type)||"radio".equals(type)){
-                    CheckBox check=new CheckBox(this);check.setChecked(f.optBoolean("value"));check.setEnabled(!locked);panel.addView(check);
-                    check.setOnCheckedChangeListener((v,c)->localChange(f,c));
-                }else if("select-one".equals(type)){
-                    org.json.JSONArray options=localOptions(f,name);java.util.ArrayList<String> values=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
-                    values.add("");labels.add(options.length()==0?"خيارات غير محفوظة • يلزم الاتصال":"اختر");
-                    for(int n=0;n<options.length();n++){org.json.JSONArray o=options.optJSONArray(n);if(o!=null&&!values.contains(o.optString(0))){values.add(o.optString(0));labels.add(o.optString(1));}}
-                    if(!values.contains(f.optString("value"))){values.add(0,f.optString("value"));labels.add(0,f.optString("value"));}
-                    Spinner spinner=new Spinner(this);spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));spinner.setSelection(values.indexOf(f.optString("value")));spinner.setEnabled(!locked&&options.length()>0);panel.addView(spinner);
-                    spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> a){}public void onItemSelected(android.widget.AdapterView<?> a,android.view.View v,int pos,long id){if(spinner.isAttachedToWindow()&&spinner.isEnabled()&&!values.get(pos).equals(f.optString("value")))selectLocal(f,name,values.get(pos));}});
-                }else{
-                    EditText edit=new EditText(this);edit.setText(f.optString("value"));edit.setTextSize(15);edit.setEnabled(!locked);edit.setSingleLine(!("textarea".equals(type)||"rich-text".equals(k.optString(0))));ModernDialog.field(edit);panel.addView(edit,-1,-2);
-                    edit.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int n){}public void onTextChanged(CharSequence s,int a,int b,int c){localChange(f,s.toString());}public void afterTextChanged(android.text.Editable e){}});
-                }
-            }catch(Exception ignored){}
-        }
+        try{
+            JSONObject view=new JSONObject(localDoc.toString());
+            org.json.JSONArray fields=view.getJSONArray("fields");
+            for(int i=0;i<fields.length();i++){
+                JSONObject f=fields.getJSONObject(i);
+                org.json.JSONArray key=Cases.key(f);
+                if("select-one".equals(key.optString(2)))f.put("archiveOptions",localOptions(f,key.optString(1)));
+            }
+            localForm.evaluateJavascript(archiveScript+"("+view+","+store.locked(localId)+","+JSONObject.quote(archiveSession)+")",ok->{
+                if(!localMode)return;
+                if("true".equals(ok))localForm.setVisibility(android.view.View.VISIBLE);
+                else note("تعذر عرض النموذج المحفوظ؛ افتح الصفحة مجدداً بالإنترنت");
+            });
+        }catch(Exception ex){note("تعذر تعبئة الصفحة المحفوظة");}
+    }
+    private WebView archiveView(){
+        WebView v=new WebView(this);
+        WebSettings settings=v.getSettings();
+        settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
+        settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(true);settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setBlockNetworkLoads(true);settings.setJavaScriptEnabled(true);
+        v.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
+                if(r.isForMainFrame() && Uri.fromFile(archiveFile()).equals(r.getUrl()))return null;
+                return new WebResourceResponse("text/plain","UTF-8",null);
+            }
+            @Override public void onPageFinished(WebView w,String url){if(localMode)renderLocal();}
+        });
+        v.addJavascriptInterface(new Object(){
+            @JavascriptInterface public void record(String message,String data){runOnUiThread(()->{
+                if(!localMode||!archiveSession.equals(message)||store.locked(localId))return;
+                try{
+                    org.json.JSONArray event=new org.json.JSONArray(data);
+                    if("append".equals(event.getString(0))){int side=event.getInt(1);if(side==0||side==1)appendLocal(side);return;}
+                    org.json.JSONArray change=event.getJSONArray(1),fields=localDoc.getJSONArray("fields");
+                    for(int i=0;i<fields.length();i++){
+                        JSONObject f=fields.getJSONObject(i);
+                        if(!f.getString("key").equals(change.getString(0)))continue;
+                        String name=Cases.key(f).optString(1);
+                        if(cascadeIndex(name)>=0)selectLocal(f,name,change.getString(1));
+                        else localChange(f,change.get(1));
+                        break;
+                    }
+                }catch(Exception ex){note("تعذر تسجيل التغيير");}
+            });}
+        },"ArchiveDraft");
+        return v;
     }
     private void appendLocal(int side){try{Cases.append(localDoc,side);localDirty=true;saveLocal();renderLocal();}catch(Exception ex){note("تعذر إضافة الطرف");}}
     private void returnOnline(){
@@ -270,7 +307,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void layoutPage(){
-        evaluate("layout",null,j->{
+        evaluate("identify",null,j->{
             if("auth".equals(j.optString("error"))){
                 loginPage=true;step=0;
                 note("سجل الدخول إلى موقع الوزارة أولاً");
@@ -286,7 +323,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("webSession",0).edit().putBoolean("formReached",true).apply();
             CookieManager.getInstance().flush();
             routing=false;
-            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);}}catch(Exception ignored){}});
+            evaluate("offline",null,snapshot->{try{if(!snapshot.has("error")){cacheBrowserTemplate(snapshot);archivePage();}}catch(Exception ignored){}});
             String path=j.optString("path");
             if(path.matches("/[a-zA-Z0-9_/-]+")&&!path.equals("/"))getSharedPreferences("editor",0).edit().putString("path",path).apply();
             if(source!=null&&!offered&&tracking==null){
@@ -393,6 +430,17 @@ public final class MainActivity extends Activity {
         records(-1);
     }
     private void webTools(){
+        if(localMode){
+            ModernDialog.choose(this,"أدوات النسخة المحفوظة","صفحة الوزارة على الهاتف",
+                new String[]{"دعوى جديدة","إضافة مدعٍ","إضافة مدعى عليه","عودة للموقع"},
+                new String[]{"فتح نموذج فارغ","طرف جديد","طرف جديد","فتح الصفحة المتصلة"},
+                new String[]{"+","+","+","↗"},(d,i)->{
+                    if(i==0)offlineBrowser(null);
+                    else if(i==3)returnOnline();
+                    else if(!store.locked(localId))appendLocal(i-1);
+                });
+            return;
+        }
         ModernDialog.choose(this,"أدوات الموقع","إدارة النموذج والاتصال",
             new String[]{"إنشاء دعوى","نسخ للتحرير","نتيجة الحفظ","تسجيل الدخول / الرئيسية","إعادة التحميل","إيقاف الحفظ","فحص الحقول"},
             new String[]{"فتح نموذج جديد","حفظ بنية النموذج محلياً","تسجيل نتيجة الرفع","فتح الصفحة الرئيسية للوزارة","تحديث الصفحة الحالية","إيقاف الحفظ التلقائي","عرض بنية الحقول"},
@@ -411,6 +459,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         store=new DraftStore(this);
+        try(InputStream in=getAssets().open("archive.js");java.util.Scanner reader=new java.util.Scanner(in,"UTF-8")){archiveScript=reader.useDelimiter("\\A").next();}catch(Exception ex){finish();return;}
         try(InputStream in=getAssets().open("forms.js"); ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
             script=new String(out.toByteArray(),StandardCharsets.UTF_8);
@@ -438,7 +487,7 @@ public final class MainActivity extends Activity {
         LinearLayout secondary=new LinearLayout(this);
         toolbarButton(secondary,"سجل الدعاوى",this::webLibrary,false);
         toolbarButton(secondary,"أدوات الموقع",this::webTools,false);
-        toolbarButton(secondary,"دون نت",()->{if(localMode)return;preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));},false);
+        toolbarButton(secondary,"تبديل الاتصال",()->{if(localMode){returnOnline();return;}preserveNewBeforeOpen(()->offlineBrowser(source!=null&&!store.locked(source)?source:null));},false);
         controls.addView(secondary,-1,-2);root.addView(controls,-1,-2);
         boolean compact=getResources().getConfiguration().screenHeightDp<500;
         controls.setVisibility(compact?android.view.View.GONE:android.view.View.VISIBLE);
@@ -450,7 +499,7 @@ public final class MainActivity extends Activity {
         });
         progress=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         ModernDialog.progress(progress);root.addView(progress,new LinearLayout.LayoutParams(-1,-2));
-        addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=new ScrollView(this);localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        addRecovery(root);web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));localForm=archiveView();localForm.setVisibility(android.view.View.GONE);root.addView(localForm,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         WebSettings s=web.getSettings();
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -493,7 +542,7 @@ public final class MainActivity extends Activity {
                 failPage("تم منع تحويل خارج عنوان الموقع الموثوق");return true;
             }
             @Override public void onPageStarted(WebView w,String u,android.graphics.Bitmap i){
-                checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
+                pageVisit++;archivedThisLoad=false;checking=false;linked=false;disarm();ready=false;pageFailed=false;blockedResource=false;
                 loadingUrl=u;
                 recovery.setVisibility(android.view.View.GONE);
                 w.setVisibility(android.view.View.VISIBLE);
@@ -814,5 +863,5 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();resumed=true;handler.post(tick);}
     @Override protected void onPause(){resumed=false;handler.removeCallbacks(tick);if(localMode)saveLocal();else capture(false);super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacks(tick);handler.removeCallbacks(localSave);if(localMode)saveLocal();finishFiles(null);disarm();if(web!=null)web.destroy();if(store!=null){synchronized(store){store.close();}}super.onDestroy();}
+    @Override protected void onDestroy(){handler.removeCallbacks(tick);handler.removeCallbacks(localSave);if(localMode)saveLocal();finishFiles(null);disarm();if(localForm!=null)localForm.destroy();if(web!=null)web.destroy();if(store!=null){synchronized(store){store.close();}}super.onDestroy();}
 }

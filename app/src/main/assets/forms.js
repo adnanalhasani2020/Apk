@@ -83,6 +83,7 @@
     }
     window.daPending=null;return {complete:true};
   }
+  if(mode==="identify")return {lawsuit,path:location.pathname};
   if(mode==="layout"){
     if(!lawsuit)return {lawsuit:false};
     if(!document.getElementById("da-mobile")){
